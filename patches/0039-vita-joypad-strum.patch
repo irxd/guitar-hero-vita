@@ -35,10 +35,10 @@ index ddebaede..2a9ee616 100644
      if (lastStrumMs_ + kStrumDebounceMs < t) {
          lastStrumMs_ = t;
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
-index 2c0d80a4..043d94b8 100644
+index 9f312160..b7503597 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
-@@ -1389,6 +1389,8 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
+@@ -1436,6 +1436,8 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
  // could press a lane. With it on, in a song, each finger landing on the pad
  // (not at its side edges) strums once: two fingers drummed on the back work
  // like alternate picking. A finger that stays down does nothing more.
@@ -48,7 +48,7 @@ index 2c0d80a4..043d94b8 100644
      if (!down || !rearStrum_ || !inGame()) return;
      if (f.x < kRearEdge || f.x > 1 - kRearEdge) return;
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index 40f31642..38824952 100644
+index 774acee9..05b29ced 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -7,6 +7,7 @@
@@ -59,7 +59,7 @@ index 40f31642..38824952 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -1097,8 +1098,9 @@ private:
+@@ -1112,8 +1113,9 @@ private:
               "Shake the Vita during a song to use the whammy bar: keep shaking to hold it, stop to let go. Whammy bends "
               "the note and fills Star Power faster on a Star Power note. Both sticks keep working."},
              {Kind::Check, "rear_strum", "Rear Touch Strum", true,

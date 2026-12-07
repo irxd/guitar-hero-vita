@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/venue_renderer.cpp b/gd-game-01/engine/src/render/venue_renderer.cpp
-index bfc3e30..0a60673 100644
+index bfc3e30c..88506d5f 100644
 --- a/gd-game-01/engine/src/render/venue_renderer.cpp
 +++ b/gd-game-01/engine/src/render/venue_renderer.cpp
 @@ -1,6 +1,13 @@

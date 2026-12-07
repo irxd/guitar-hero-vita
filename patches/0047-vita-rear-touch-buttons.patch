@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
-index 6474cae7..8073724b 100644
+index baeab3cf..be0c0f4a 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
 @@ -10,6 +10,7 @@
@@ -10,7 +10,7 @@ index 6474cae7..8073724b 100644
  #include "input/input.h"
  
  #include <algorithm>
-@@ -1082,6 +1083,10 @@ std::string Input::sourceName(const std::string& id, const Source& s) const {
+@@ -1129,6 +1130,10 @@ std::string Input::sourceName(const std::string& id, const Source& s) const {
                                                 "LB", "RB", "D-Pad Up", "D-Pad Down", "D-Pad Left", "D-Pad Right", "Misc",
                                                 "Paddle 1", "Paddle 2", "Paddle 3", "Paddle 4", "Touchpad", "Misc 2",
                                                 "Misc 3", "Misc 4", "Misc 5", "Misc 6"};
@@ -21,7 +21,7 @@ index 6474cae7..8073724b 100644
          // PlayStation-style pads show their face-button symbols' names.
          if (const Pad* p = padById(id); p && s.index <= SDL_GAMEPAD_BUTTON_NORTH) {
              SDL_GamepadButtonLabel l = SDL_GetGamepadButtonLabel(p->pad, SDL_GamepadButton(s.index));
-@@ -1400,13 +1405,69 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
+@@ -1447,13 +1452,69 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
  // like alternate picking. A finger that stays down does nothing more.
  // In joypad mode (the Vita pad's default) a strum plays the held frets again
  // when that hits a note (Player::strum, patch 0039).
@@ -97,7 +97,7 @@ index 6474cae7..8073724b 100644
  #endif
  
 diff --git a/gd-game-01/engine/src/input/input.h b/gd-game-01/engine/src/input/input.h
-index f015545e..3a61b185 100644
+index 9a0a51bd..3f2d5139 100644
 --- a/gd-game-01/engine/src/input/input.h
 +++ b/gd-game-01/engine/src/input/input.h
 @@ -1,6 +1,7 @@
@@ -108,7 +108,7 @@ index f015545e..3a61b185 100644
  #pragma once
  
  #include <SDL3/SDL.h>
-@@ -337,6 +338,13 @@ private:
+@@ -382,6 +383,13 @@ private:
  #if defined(__vita__)
      bool rearStrum_ = false, rearLogged_ = false;
      void rearTouchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<InputEvent>& out);
@@ -123,7 +123,7 @@ index f015545e..3a61b185 100644
      float shakeValue_ = 0, shakeGrav_[3] = {0, 0, 0};
      uint64_t shakeLastSampleNs_ = 0, shakeActiveUntilNs_ = 0, shakeLastStrongNs_ = 0;
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index 38824952..e7db87d0 100644
+index 05b29ced..77a2a889 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -8,6 +8,7 @@
@@ -134,7 +134,7 @@ index 38824952..e7db87d0 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -1100,7 +1101,8 @@ private:
+@@ -1115,7 +1116,8 @@ private:
              {Kind::Check, "rear_strum", "Rear Touch Strum", true,
               "In a song, a tap on the rear touchpad strums: hold the fret and drum two fingers on the back for fast "
               "runs of one note or chord. A finger resting on the pad does nothing, and neither do touches at its left "

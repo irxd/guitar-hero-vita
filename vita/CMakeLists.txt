@@ -72,12 +72,16 @@ set(GD01_SOURCES
   scene/anim.cpp scene/particles.cpp scene/character.cpp scene/clip.cpp scene/scene.cpp
   video/mpeg2.cpp video/pss.cpp
   ui/panel.cpp ui/select_panels.cpp ui/tutorial_panel.cpp ui/game_panels.cpp ui/career_objects.cpp
-  ui/ui_resources.cpp ui/pc_strings.cpp ui/gamepad_panel.cpp ui/ui_system.cpp
+  ui/ui_resources.cpp ui/pc_strings.cpp ui/gamepad_panel.cpp ui/ui_system.cpp ui/custom_songs_panel.cpp
   platform/gpu_select.cpp platform/paths.cpp platform/app_icon.cpp
 )
 list(TRANSFORM GD01_SOURCES PREPEND "${GD01_SRC}/")
 
-add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp src/glsl_es100.cpp src/texture_palette.cpp src/movie_worker.cpp src/preview_loader.cpp src/mpeg2_neon.cpp)
+add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp src/glsl_es100.cpp src/texture_palette.cpp src/movie_worker.cpp src/preview_loader.cpp src/mpeg2_neon.cpp
+  # Stubs for gd01 1.1.16 features the Vita build leaves out (logged when reached):
+  # Custom Songs (game/foreign_songs.cpp: gd-engine-core game readers) and
+  # CHD images (gd-engine-core platform + libchdr).
+  src/foreign_songs_stub.cpp src/chd_stub.cpp)
 # SDL calls the Vita layer (src/vita_platform.cpp) takes over, so the
 # upstream sources stay unmodified.
 foreach(sym SDL_CreateWindow SDL_GL_CreateContext SDL_GL_DestroyContext SDL_GL_MakeCurrent
@@ -88,6 +92,9 @@ foreach(sym SDL_CreateWindow SDL_GL_CreateContext SDL_GL_DestroyContext SDL_GL_M
 endforeach()
 # vita/src is on the path for the patches' Vita headers (e.g. movie_worker.h in patch 0006).
 target_include_directories(ghvita PRIVATE ${GD01_SRC} ${GD01_GEN} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+# gd-engine-core headers gd01 includes since 1.1.14: platform/chd.h and file.h
+# (data/iso9660.cpp; implemented by src/chd_stub.cpp).
+target_include_directories(ghvita PRIVATE ${GDCORE}/platform/include)
 # GD01_VERSION stays upstream's gd01 version (as in its own build);
 # GHVITA_VERSION is ours, shown on the title screen (patch 0038) and in the log.
 file(STRINGS "${UPSTREAM}/gd-game-01/engine/CMakeLists.txt" GD01_PROJECT_LINE REGEX "^project\\(gd01 VERSION ")

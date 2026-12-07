@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index 40b13e1..011a487 100644
+index 11e446a4..81c96e3c 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
 @@ -12,6 +12,7 @@
@@ -10,7 +10,7 @@ index 40b13e1..011a487 100644
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -2445,7 +2446,11 @@ void App::drawLogo() {
+@@ -2597,7 +2598,11 @@ void App::drawLogo() {
          logoTexture_ = appIconImage(icon) ? renderer_.createTexture(icon) : 0;
      }
      if (logoTexture_ > 0) renderer_.image(logoTexture_, kScreenW / 2 - 100, 70, 200, 200, {255, 255, 255, 255}, Blend::Alpha);
@@ -23,7 +23,7 @@ index 40b13e1..011a487 100644
  
  void App::drawNeedData() {
 diff --git a/gd-game-01/engine/src/ui/pc_strings.cpp b/gd-game-01/engine/src/ui/pc_strings.cpp
-index ae498e8..b3a3169 100644
+index ae498e86..b3a31692 100644
 --- a/gd-game-01/engine/src/ui/pc_strings.cpp
 +++ b/gd-game-01/engine/src/ui/pc_strings.cpp
 @@ -1,5 +1,6 @@

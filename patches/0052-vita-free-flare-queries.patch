@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/render/renderer.cpp
-index 34c95287..c85f3dae 100644
+index 237d3d41..b608884f 100644
 --- a/gd-game-01/engine/src/render/renderer.cpp
 +++ b/gd-game-01/engine/src/render/renderer.cpp
 @@ -6,6 +6,7 @@
@@ -122,7 +122,7 @@ index 34c95287..c85f3dae 100644
  float Renderer::beginWide(float maxAspect) {
      if (core_) return core_->beginWide(maxAspect);
 diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/render/renderer.h
-index 7d72f09b..2f70db3b 100644
+index 5f01735e..ae7aa636 100644
 --- a/gd-game-01/engine/src/render/renderer.h
 +++ b/gd-game-01/engine/src/render/renderer.h
 @@ -4,6 +4,7 @@

@@ -1,14 +1,14 @@
 # gd01 → PS Vita: port plan
 
-Last updated: 2026-11-15
+Last updated: 2026-12-08
 
 ## Upstream pin
 
 | | |
 |---|---|
 | Repo | https://github.com/mbracali/prj-gd-engine |
-| Commit | `6e76ea60262b4164cb886f5ce446dd7bcd540b80` (2026-11-13, "Merge pull request #110 from mbracali/develop"); before 2026-11-14: `929477ca` |
-| gd-game-01 version | 1.1.13 (release 1.1.15) |
+| Commit | `f0ff8d17` (2026-11-30, "Merge pull request #159 from mbracali/feature/20261127-additive-music-menu-wave2"); before 2026-12-08: `6e76ea60` (gd01 1.1.13); before 2026-11-14: `929477ca` |
+| gd-game-01 version | 1.1.16 |
 | Upstream Vita study | `docs/spikes/study_ps_vita.md` (2026-10-28) |
 | Upstream backlog | GDALL-024 "PS Vita (gd01 only, homebrew VPK)", not started |
 
@@ -514,6 +514,10 @@ Alternatives:
 - Button play instead of guitar
 - Rear touchpad: never a screen touch; optional Rear Touch Strum (off by default, patch 0036)
 - Joypad mode: a strum plays the held frets again when that hits a note, never a miss (patch 0039); the original ignores strums there
+- Custom Songs (gd01 1.1.16: songs from other GH / Rock Band discs, shared by the launcher) left out: `vita/src/foreign_songs_stub.cpp` returns no foreign songs and logs `vita: STUB` if anything asks. Needs gd-engine-core's game readers (and FFmpeg for GH3); there is no launcher on the Vita to share discs anyway
+- CHD disc images (gd01 1.1.14, #112) left out: `vita/src/chd_stub.cpp` recognises a .chd and logs that it is unsupported; use an .iso. Would need gd-engine-core platform + libchdr (lzma / zstd) and a hunk-decode cost check on the A9
+- Audio backend default stays `local` (upstream 1.1.16: miniaudio), graphics `local` (vitaGL); patch 0034
+- Sharper Text & Sprites stays off (upstream 1.1.16 fleet default: on); patch 0055. Upstream's other new fleet default, FPS counter on, applies to a fresh enhanced.json on the Vita too
 - Flat crowd sprites without the alpha cutout: blended, sorted far to near, no depth writes (patch 0045). Soft cut-out edges show faintly; something drawn later behind a sprite (a glow, a flare test) is not hidden by it. `GHVITA_CROWD_CUTOUT=1` restores upstream's drawing
 
 ## Upstream report queue
@@ -525,7 +529,7 @@ are not offered.
 | Found | Our patch | Bug | Status |
 |---|---|---|---|
 | 2026-11-14 | 0035 | Re-entering a screen with `retain_last_focus FALSE` (the store's menu) leaves the last visit's item highlighted beside the default one: `Panel::enter()` clears `focus_` before `setFocus`, so the old item's scene state stays Focused. | Fixed on the Vita (checked on hardware); not reported |
-| 2026-11-16 | 0040 | Pausing a tutorial leaves only Start working: the `tut_pause` screens pause with `app set_paused` (no-op), not `game set_paused`, so `screen_` stays `Playing`, where `onAction` sends Start to the UI and drops the rest (`tutorial_ && mixer_.paused()`). Resume / restart / quit cannot be chosen. | Fixed on the Vita, works on hardware (2026-11-16); not reported |
+| 2026-11-16 | 0040 | Pausing a tutorial leaves only Start working: the `tut_pause` screens pause with `app set_paused` (no-op), not `game set_paused`, so `screen_` stays `Playing`, where `onAction` sends Start to the UI and drops the rest (`tutorial_ && mixer_.paused()`). Resume / restart / quit cannot be chosen. | Fixed upstream in gd01 1.1.16 (#98, GD01-325, `tutorialMenuUp`); on 2026-12-08 our patch shrank to adding `tutorial_quit` to it |
 | 2026-11-16 | 0041 | With Lefty Flip on, a joypad's fret order flips in the menus too (`Input::actionsOf`, `lefty_joypad`). The South button (orange by default) becomes green (`Fret0`, select) on top of its own `Confirm` helper, so each press selects twice: the Lefty Flip toggle switches straight back on, and `error_cant_delete_profile` re-opens as soon as Continue closes it (pop to delprof, the second select picks the current band again). East likewise backs twice. Reported by a player on Reddit. | Fixed on the Vita, works on hardware (2026-11-16); not reported |
 | 2026-11-20 | 0051 | Components disabled by a script stay disabled for good: `disable_component` sets the scene state and nothing resets it when the screen is entered again. career.dta greys out `cm_store.btn` on Easy (the original's rule: no cash on Easy) but never enables it, so after an Easy career the store is locked on every difficulty until a restart. Reported by a player (irxd/guitar-hero-vita#3). | Fixed on the Vita, [verify] on hardware; not reported |
 | 2026-11-14 | none | Loading the disc logs `script: unknown object or function 'class'` and `... 'new'`: the script interpreter (`script.cpp`, `Interp::command`) has no `class`/`new` command. Same two lines on the unmodified desktop build; on the Vita since the first runs (2026-11-10). No visible effect found; what the skipped scripts would do is not known. | Upstream behaviour; not ours to fix; maybe mention |
@@ -631,3 +635,4 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 - 2026-11-24: Patch 0054 + `vita::flushGpuFrees()` (retry spike). Waits for the GL thread and the GPU (`glFinish`), then runs vitaGL's garbage collector over its 4 frame slots through its own semaphores (`gc_mutex`, a vitaGL internal: pinned e1473ff, recheck on update). Verified on hardware (run 20261124-091300): an aceofspades restart flushed 3 → 33 MB free VRAM in 109 ms, "ready" at 14 MB / heap 129 MB (the retry before the fix: 0 MB / 176 MB). The next song after `--song` (venue kept by `backToMenu`) flushed 10 → 40 MB in 82 ms. No hang. Note: that session began with the test's `--song --autoplay`, which keeps autoplay on for the whole session whatever Enhanced Settings says (the user's "autoplay won't turn off"); not a game bug, but vita-loop test runs must not be left running for the user (`--keep-running` only when collecting).
 - 2026-11-24: Version 0.2.4 (APP_VER 02.04) and its release notes (docs/releases/v0.2.4.md): patches 0053 (crowd render targets) and 0054 (retry GPU frees), the texture era lines, and the test-only `GHVITA_EAT_VRAM_MB` switch. Both fixes verified on hardware in career sessions.
 - 2026-11-24: Released v0.2.4 (alpha): https://github.com/irxd/guitar-hero-vita/releases/tag/v0.2.4 (pre-release, tag v0.2.4 on 5d10e4b; VPK sha256 6a7cb100…16f8, source b2ff7d24…b601). Issue #6 reply drafted for the user to post; GPU crash not confirmed fixed (waiting for the reporter).
+- 2026-12-08: **Upstream update 6e76ea60 → f0ff8d17 (gd01 1.1.13 → 1.1.16, 299 commits; 38 gd-game-01 files).** New upstream: Song Speed / Track Speed cheats, CHD images, Custom Songs (foreign discs via the launcher), streamed foreign audio, fleet defaults (wave 20261118 §4: core backends, FPS counter on, sharp UI on, settings_version 3), tutorial pause menu and Require Strum fixes (#98). Patch stack rebuilt by cherry-picking each patch's commit from the old pin onto the new one (true 3-way merges); 45 applied unchanged apart from line offsets. Hand-resolved: 0001 (Android branch now `handheld()`), 0004 (whammy threshold constant, Gyro, helper mode), 0015 (kEnhancedVersion 3 kept), 0020 (`RandomFile`: CHD core first, then sceIoPread), 0034 (graphics `local` on the Vita in upstream's new defaults; the audio default stays `local` too: new `kDefaultAudioBackend`), 0040 (now upstream's `tutorialMenuUp` + `tutorial_quit`), 0050 (own `__vita__` block). New patch 0055: `sharp_ui` off on the Vita (hidden setting, would have been forced on). Build: `ui/custom_songs_panel.cpp` added; stubs `vita/src/foreign_songs_stub.cpp` and `vita/src/chd_stub.cpp`; `gd-engine-core/platform/include` on the include path; SPIR-V headers regenerated (HDR output shader got a black-level uniform). VPK builds with 0 warnings. **Not yet run** in Vita3K or on hardware: [verify] boot, menus, a song, song preview, tutorial pause / quit, an upgrade over a v0.2.4 enhanced.json (settings_version 2 → 3 must keep the player's values).

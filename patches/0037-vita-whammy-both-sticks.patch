@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
-index 5b0ee7ef..831df15d 100644
+index 85c65b2c..cb2930f9 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
 @@ -7,6 +7,7 @@
@@ -40,7 +40,7 @@ index 5b0ee7ef..831df15d 100644
          break;
  #endif
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index 4eadf593..40f31642 100644
+index aaabf411..774acee9 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -6,6 +6,7 @@
@@ -51,7 +51,7 @@ index 4eadf593..40f31642 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -1094,7 +1095,7 @@ private:
+@@ -1109,7 +1110,7 @@ private:
               {{"1", "Layout 1"}, {"2", "Layout 2"}}},
              {Kind::Check, "shake_whammy", "Shake for Whammy", true,
               "Shake the Vita during a song to use the whammy bar: keep shaking to hold it, stop to let go. Whammy bends "

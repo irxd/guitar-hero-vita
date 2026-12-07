@@ -1,16 +1,16 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index 990ee0d8..d0bb2a33 100644
+index b2d547c9..f69dd31b 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
-@@ -18,6 +18,7 @@
- // Modified by irxd on 2026-11-15: PS Vita: the title screen shows the port's version (drawVersion).
+@@ -20,6 +20,7 @@
  // Modified by irxd on 2026-11-16: PS Vita: the tutorial pause menus get the buttons (resume / restart / quit).
+ // Modified by irxd on 2026-12-08: PS Vita: upstream's tutorial menu fix (#98) used; tutorial_quit added to it.
  // Modified by irxd on 2026-11-19: PS Vita: a memory line in the log at the start and end of each song load.
 +// Modified by irxd on 2026-11-19: PS Vita: Button Layout 3.
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -264,7 +265,7 @@ const std::map<std::string, std::set<std::string>>& enhancedChoices() {
+@@ -298,7 +299,7 @@ const std::map<std::string, std::set<std::string>>& enhancedChoices() {
          // PS Vita: a 60 Hz screen; Performance Mode's Notes Only runs at 60
          // without the venue. Unlimited (benchmarks) has no menu entry.
          {"max_fps", {"30", "60", "notes", "unlimited"}},
@@ -20,7 +20,7 @@ index 990ee0d8..d0bb2a33 100644
          {"max_fps", {"60", "120", "144", "240", "unlimited"}},
  #endif
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
-index 8073724b..3c05e9b2 100644
+index be0c0f4a..a8cbaeda 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
 @@ -11,6 +11,7 @@
@@ -67,7 +67,7 @@ index 8073724b..3c05e9b2 100644
          if (gVitaLayout == 2) {
              // Layout 2 (Enhanced > Button Layout): D-pad Left, D-pad Up,
              // Triangle, Circle, Cross; strum (optional: a gamepad's frets strum) on L / R.
-@@ -507,11 +521,12 @@ const Input::Bindings& Input::bindingsFor(const std::string& guid, Profile p) co
+@@ -514,11 +528,12 @@ const Input::Bindings& Input::bindingsFor(const std::string& guid, Profile p) co
      if (auto it = overrides_.find(guid); it != overrides_.end()) return it->second;
  #if defined(__vita__)
      if (p == Profile::Joypad) {  // the chosen Button Layout
@@ -83,7 +83,7 @@ index 8073724b..3c05e9b2 100644
              return l;
          }();
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index e7db87d0..4d3102a0 100644
+index 77a2a889..534a1e8a 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -9,6 +9,7 @@
@@ -94,7 +94,7 @@ index e7db87d0..4d3102a0 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -1094,7 +1095,7 @@ private:
+@@ -1109,7 +1110,7 @@ private:
  #elif defined(__vita__)
              {Kind::Choice, "button_layout", "Button Layout", true,
               "Strum is optional. Buttons changed in GAMEPADS override this layout.",
@@ -103,7 +103,7 @@ index e7db87d0..4d3102a0 100644
              {Kind::Check, "shake_whammy", "Shake for Whammy", true,
               "Shake the Vita during a song to use the whammy bar: keep shaking to hold it, stop to let go. Whammy bends "
               "the note and fills Star Power faster on a Star Power note. Both sticks keep working."},
-@@ -1523,8 +1524,8 @@ private:
+@@ -1596,8 +1597,8 @@ private:
  #if defined(__vita__)
      // PS Vita: Button Layout's help draws both layouts, each fret's colour
      // then its button as a drawn icon (the menu fonts have no button glyphs).
@@ -114,7 +114,7 @@ index e7db87d0..4d3102a0 100644
      void disc(float cx, float cy, float r, const std::array<float, 4>& c) {
          constexpr int n = 16;
          for (int k = 0; k < n; ++k) {
-@@ -1534,12 +1535,13 @@ private:
+@@ -1607,12 +1608,13 @@ private:
      }
      void vitaButtonIcon(VitaButton b, float cx, float cy, const std::array<float, 4>& c) {
          const float s = 14;  // half the icon's size
@@ -130,7 +130,7 @@ index e7db87d0..4d3102a0 100644
              return;
          }
          if (dpad) {  // a D-pad cross, the pressed arm lit
-@@ -1577,9 +1579,10 @@ private:
+@@ -1650,9 +1652,10 @@ private:
          static const std::array<float, 4> kFret[5] = {
              {0.15f, 0.8f, 0.25f, 1}, {0.9f, 0.2f, 0.2f, 1}, {0.95f, 0.85f, 0.15f, 1}, {0.2f, 0.45f, 0.95f, 1}, {1, 0.55f, 0.1f, 1}};
          struct Layout { const char* value; const char* name; B frets[5]; std::vector<B> strum; };
@@ -142,7 +142,7 @@ index e7db87d0..4d3102a0 100644
          };
          const std::string now = host_.enhancedValue("button_layout");
          for (const Layout& l : kLayouts) {
-@@ -1603,6 +1606,8 @@ private:
+@@ -1676,6 +1679,8 @@ private:
              }
              y += 2 * 36 + 8;
          }

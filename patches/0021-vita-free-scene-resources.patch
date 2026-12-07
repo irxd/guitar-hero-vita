@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine/src/render/scene_renderer.cpp
-index 10da9c3..ddc6868 100644
+index beeef8f9..d65bb071 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.cpp
 +++ b/gd-game-01/engine/src/render/scene_renderer.cpp
 @@ -3,6 +3,7 @@

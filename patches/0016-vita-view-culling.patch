@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine/src/render/scene_renderer.cpp
-index d1c41a9..9269c22 100644
+index d1c41a96..08edfd0d 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.cpp
 +++ b/gd-game-01/engine/src/render/scene_renderer.cpp
 @@ -1,11 +1,17 @@
@@ -110,7 +110,7 @@ index d1c41a9..9269c22 100644
          st.lighting = lightingFor(dm->mat);
          setMatFlags(st, dm->mat);
 diff --git a/gd-game-01/engine/src/render/scene_renderer.h b/gd-game-01/engine/src/render/scene_renderer.h
-index 3311aff..fd25393 100644
+index 3311aff9..fd25393a 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.h
 +++ b/gd-game-01/engine/src/render/scene_renderer.h
 @@ -1,6 +1,7 @@

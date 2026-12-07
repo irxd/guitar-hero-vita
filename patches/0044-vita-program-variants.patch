@@ -1,4 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/render/renderer.cpp
+index a8c9a71d..237d3d41 100644
 --- a/gd-game-01/engine/src/render/renderer.cpp
 +++ b/gd-game-01/engine/src/render/renderer.cpp
 @@ -5,6 +5,7 @@
@@ -9,7 +10,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #include "render/renderer.h"
  #if defined(__vita__)
  #include "vita_display.h"  // the Vita port's vita/src: vblank interval
-@@ -312,7 +313,7 @@
+@@ -312,7 +313,7 @@ bool Renderer::init(SDL_Window* window, std::string& error) {
      uLightDir_ = gl::glGetUniformLocation(program_, "uLightDir");
      uLightColor_ = gl::glGetUniformLocation(program_, "uLightColor");
  #if defined(__vita__)
@@ -18,7 +19,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #endif
  
      gl::glGenVertexArrays(1, &vao_);
-@@ -331,70 +332,92 @@
+@@ -331,70 +332,92 @@ bool Renderer::init(SDL_Window* window, std::string& error) {
  }
  
  #if defined(__vita__)
@@ -63,7 +64,16 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
 -        if (vs) gl::glDeleteShader(vs);
 -        SDL_Log("vita: opaque scene program: %s; off", error.c_str());
 -        return;
--    }
++    // The texture block: from its `if` to the fog line.
++    const size_t texFrom = frag.find("    if (uUseTex != 0) {\n"), texTo = frag.find("    c.rgb = mix(uFogColor");
++    const bool texFound = texFrom != std::string::npos && texTo != std::string::npos && texFrom < texTo;
++    if (plain && !texFound) SDL_Log("vita: scene program variants: texture block not found; plain variants off");
++    std::string sources[kVitaPrograms];
++    sources[1] = frag;
++    if (plain && texFound) {
++        sources[2] = frag.substr(0, texFrom) + "    c = vec4(c.rgb * uColorScale, c.a) * texture(uTex, vUv);\n" + frag.substr(texTo);
++        sources[3] = frag.substr(0, texFrom) + frag.substr(texTo);
+     }
 -    unsigned p = gl::glCreateProgram();
 -    gl::glAttachShader(p, vs);
 -    gl::glAttachShader(p, fs);
@@ -76,16 +86,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
 -        SDL_Log("vita: opaque scene program: link failed; off");
 -        gl::glDeleteProgram(p);
 -        return;
-+    // The texture block: from its `if` to the fog line.
-+    const size_t texFrom = frag.find("    if (uUseTex != 0) {\n"), texTo = frag.find("    c.rgb = mix(uFogColor");
-+    const bool texFound = texFrom != std::string::npos && texTo != std::string::npos && texFrom < texTo;
-+    if (plain && !texFound) SDL_Log("vita: scene program variants: texture block not found; plain variants off");
-+    std::string sources[kVitaPrograms];
-+    sources[1] = frag;
-+    if (plain && texFound) {
-+        sources[2] = frag.substr(0, texFrom) + "    c = vec4(c.rgb * uColorScale, c.a) * texture(uTex, vUv);\n" + frag.substr(texTo);
-+        sources[3] = frag.substr(0, texFrom) + frag.substr(texTo);
-     }
+-    }
 -    // Each program's locations, in the order of vitaUseLocations' list
 -    // (uCutout is -1 in the opaque one: its writes are no-ops there).
      static const char* const kNames[kVitaUniforms] = {
@@ -150,7 +151,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  }
  #endif
  
-@@ -413,7 +436,8 @@
+@@ -413,7 +436,8 @@ void Renderer::shutdown() {
      gl::glDeleteVertexArrays(1, &vao_);
      gl::glDeleteProgram(program_);
  #if defined(__vita__)
@@ -160,7 +161,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #endif
      SDL_GL_DestroyContext(context_);
      context_ = nullptr;
-@@ -995,10 +1019,12 @@
+@@ -995,10 +1019,12 @@ void Renderer::clearDepth() {
  
  void Renderer::applyState(int texture, Blend blend, bool depthTest, bool depthWrite, const float* mvp) {
  #if defined(__vita__)
@@ -177,7 +178,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #else
      gl::glUseProgram(program_);
  #endif
-@@ -1127,7 +1153,8 @@
+@@ -1127,7 +1153,8 @@ void Renderer::drawMesh(int mesh, const float* mvp, const RenderState& st) {
      struct PopAtExit {
          ~PopAtExit() { vita::profilePop(); }
      } popAtExit;
@@ -187,7 +188,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #endif
      applyState(st.texture, st.blend, st.depthTest, st.depthWrite, mvp);
      gl::glUniform1f(uCutout_, st.alphaCutout ? 0.5f : -1.0f);
-@@ -1324,17 +1351,18 @@
+@@ -1324,17 +1351,18 @@ Image Renderer::readPixels() {
  void Renderer::setJitter(float x, float y) {
      gl::glUseProgram(program_);
  #if defined(__vita__)
@@ -213,6 +214,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  }
  
 diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/render/renderer.h
+index 4c0ec467..5f01735e 100644
 --- a/gd-game-01/engine/src/render/renderer.h
 +++ b/gd-game-01/engine/src/render/renderer.h
 @@ -3,6 +3,7 @@
@@ -223,7 +225,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/ren
  #pragma once
  
  #include <SDL3/SDL.h>
-@@ -255,18 +256,21 @@
+@@ -263,18 +264,21 @@ private:
      SDL_GLContext context_ = nullptr;
      unsigned program_ = 0, vao_ = 0, vbo_ = 0;
  #if defined(__vita__)

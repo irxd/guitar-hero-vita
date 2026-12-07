@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index 1493bdc..176710a 100644
+index d692a1dc..3d2fdaad 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
 @@ -8,6 +8,7 @@
@@ -10,7 +10,7 @@ index 1493bdc..176710a 100644
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -55,6 +56,7 @@
+@@ -56,6 +57,7 @@
  #include "movie_worker.h"  // the Vita port's vita/src: movies decoded on another core
  #include "preview_loader.h"  // the Vita port's vita/src: song previews built on another core
  #include "vita_profile.h"  // the Vita port's vita/src: frame phase timing
@@ -18,7 +18,7 @@ index 1493bdc..176710a 100644
  #define GD01_VITA_PHASE(name) vita::profilePhase(name)
  #else
  #define GD01_VITA_PHASE(name) ((void)0)
-@@ -176,7 +178,7 @@ std::map<std::string, Json> profileValues(bool deck) {
+@@ -192,7 +194,7 @@ std::map<std::string, Json> profileValues(bool deck) {
      // 2026-11-11), so 30 is steady where 60 would swing between 35 and 48.
      // Crowd on: at most 8 3D members (the widest shots drew ~23, 9 ms a frame).
      for (auto& [k, v] : std::map<std::string, Json>{{"screen_mode", t("fullscreen")}, {"max_fps", t("30")}, {"internal_res", t("448")},
@@ -27,7 +27,7 @@ index 1493bdc..176710a 100644
          d[k] = v;
  #else
  #if defined(GD01_STEAM_DECK)
-@@ -532,6 +534,11 @@ private:
+@@ -592,6 +594,11 @@ private:
          if (key == "touch") return Json::boolean(true);  // a phone may have no other control
  #endif
          auto def = enhancedDefaults().find(key);
@@ -40,7 +40,7 @@ index 1493bdc..176710a 100644
          return def != enhancedDefaults().end() ? def->second : Json();
      }
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
-index 9664604..f31a694 100644
+index 99686946..ed8eddcf 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
 @@ -3,6 +3,7 @@
@@ -51,7 +51,7 @@ index 9664604..f31a694 100644
  #include "input/input.h"
  
  #include <algorithm>
-@@ -1507,7 +1508,11 @@ void Input::pollShake(uint64_t nowNs, std::vector<InputEvent>& out) {
+@@ -1554,7 +1555,11 @@ void Input::pollShake(uint64_t nowNs, std::vector<InputEvent>& out) {
      }
      const char* platform = SDL_GetPlatform();
      const bool force = SDL_getenv("GD01_SHAKE_FORCE") != nullptr;
@@ -63,7 +63,7 @@ index 9664604..f31a694 100644
      if (!shakeTried_) {
          shakeTried_ = true;
          if (!SDL_InitSubSystem(SDL_INIT_SENSOR)) {
-@@ -1553,7 +1558,13 @@ void Input::pollShake(uint64_t nowNs, std::vector<InputEvent>& out) {
+@@ -1600,7 +1605,13 @@ void Input::pollShake(uint64_t nowNs, std::vector<InputEvent>& out) {
              float f = std::strtof(v, nullptr);
              if (f > 0) return f;
          }
@@ -78,7 +78,7 @@ index 9664604..f31a694 100644
      static const uint64_t kHoldNs = [] {
          if (const char* v = SDL_getenv("GD01_SHAKE_HOLD_MS")) {
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index c2766a6..39febc7 100644
+index be13c475..9e6cf38a 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -3,6 +3,7 @@
@@ -89,9 +89,9 @@ index c2766a6..39febc7 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -17,6 +18,9 @@
- #include "render/scene_renderer.h"
+@@ -18,6 +19,9 @@
  #include "scene/character.h"
+ #include "ui/custom_songs_panel.h"
  #include "ui/panel.h"
 +#if defined(__vita__)
 +#include "vita_settings.h"  // the Vita port's vita/src: settings the Vita does not show
@@ -99,7 +99,7 @@ index c2766a6..39febc7 100644
  
  namespace {
  
-@@ -1082,6 +1086,10 @@ private:
+@@ -1097,6 +1101,10 @@ private:
              {Kind::Check, "shake_whammy", "Shake for Whammy", true,
               "Shake the phone during a song to use the whammy bar: keep shaking to hold it, stop to let go. Whammy bends the "
               "note and fills Star Power faster on a Star Power note. A real whammy bar keeps working. Android only."},
@@ -110,7 +110,7 @@ index c2766a6..39febc7 100644
  #endif
              {Kind::Check, "touch", "Enable Touch Controls", true,
               "Play on a touch screen; also shows the on-screen buttons. In the menus a tap is a click. In a song, "
-@@ -1274,6 +1282,20 @@ private:
+@@ -1315,6 +1323,20 @@ private:
              {Kind::Check, "cheat_skull_crowd", "Skull Head Crowd", true,
               "The original cheat: everyone in the crowd has a skull for a head. Cannot be on with Monkey Head Crowd."},
          };

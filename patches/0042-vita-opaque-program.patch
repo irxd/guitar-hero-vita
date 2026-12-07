@@ -1,4 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/render/renderer.cpp
+index 935c0387..b7968a18 100644
 --- a/gd-game-01/engine/src/render/renderer.cpp
 +++ b/gd-game-01/engine/src/render/renderer.cpp
 @@ -3,10 +3,13 @@
@@ -15,7 +16,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #endif
  
  #include <algorithm>
-@@ -307,6 +310,9 @@
+@@ -307,6 +310,9 @@ bool Renderer::init(SDL_Window* window, std::string& error) {
      uLightCount_ = gl::glGetUniformLocation(program_, "uLightCount");
      uLightDir_ = gl::glGetUniformLocation(program_, "uLightDir");
      uLightColor_ = gl::glGetUniformLocation(program_, "uLightColor");
@@ -25,7 +26,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  
      gl::glGenVertexArrays(1, &vao_);
      gl::glGenBuffers(1, &vbo_);
-@@ -323,6 +329,74 @@
+@@ -323,6 +329,74 @@ bool Renderer::init(SDL_Window* window, std::string& error) {
      return true;
  }
  
@@ -100,7 +101,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  void Renderer::shutdown() {
      if (core_) return core_->shutdown();
      if (!context_) return;
-@@ -337,6 +411,9 @@
+@@ -337,6 +411,9 @@ void Renderer::shutdown() {
      gl::glDeleteBuffers(1, &vbo_);
      gl::glDeleteVertexArrays(1, &vao_);
      gl::glDeleteProgram(program_);
@@ -110,7 +111,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
      SDL_GL_DestroyContext(context_);
      context_ = nullptr;
  }
-@@ -916,7 +993,14 @@
+@@ -916,7 +993,14 @@ void Renderer::clearDepth() {
  }
  
  void Renderer::applyState(int texture, Blend blend, bool depthTest, bool depthWrite, const float* mvp) {
@@ -125,7 +126,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
      gl::glUniformMatrix4fv(uMvp_, 1, GL_FALSE, mvp ? mvp : screenMvp_);
      gl::glActiveTexture(GL_TEXTURE0);
      gl::glUniform1i(uTex_, 0);
-@@ -1012,6 +1096,7 @@
+@@ -1012,6 +1096,7 @@ void Renderer::drawMesh(int mesh, const float* mvp, const RenderState& st) {
      struct PopAtExit {
          ~PopAtExit() { vita::profilePop(); }
      } popAtExit;
@@ -133,7 +134,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #endif
      applyState(st.texture, st.blend, st.depthTest, st.depthWrite, mvp);
      gl::glUniform1f(uCutout_, st.alphaCutout ? 0.5f : -1.0f);
-@@ -1207,7 +1292,19 @@
+@@ -1207,7 +1292,19 @@ Image Renderer::readPixels() {
  
  void Renderer::setJitter(float x, float y) {
      gl::glUseProgram(program_);
@@ -154,6 +155,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  
  bool Renderer::beginScene() {
 diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/render/renderer.h
+index 81054f53..acb3db3a 100644
 --- a/gd-game-01/engine/src/render/renderer.h
 +++ b/gd-game-01/engine/src/render/renderer.h
 @@ -1,6 +1,7 @@
@@ -164,7 +166,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/ren
  #pragma once
  
  #include <SDL3/SDL.h>
-@@ -246,6 +247,20 @@
+@@ -254,6 +255,20 @@ private:
      SDL_Window* window_ = nullptr;
      SDL_GLContext context_ = nullptr;
      unsigned program_ = 0, vao_ = 0, vbo_ = 0;

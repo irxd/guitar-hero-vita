@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index a0842ff..1493bdc 100644
+index 674e6066..d692a1dc 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
 @@ -7,6 +7,7 @@
@@ -10,7 +10,7 @@ index a0842ff..1493bdc 100644
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -52,6 +53,7 @@
+@@ -53,6 +54,7 @@
  #include "video/pss.h"
  #if defined(__vita__)
  #include "movie_worker.h"  // the Vita port's vita/src: movies decoded on another core
@@ -18,10 +18,10 @@ index a0842ff..1493bdc 100644
  #include "vita_profile.h"  // the Vita port's vita/src: frame phase timing
  #define GD01_VITA_PHASE(name) vita::profilePhase(name)
  #else
-@@ -609,6 +611,15 @@ private:
-     void playerEvent(const PlayerEvent& ev, int player = 0);
-     void pollMenuMusic();
+@@ -671,6 +673,15 @@ private:
      bool menuMusicOn_ = false, previewing_ = false;
+     std::string previewCacheId_;  // additive songs: the last foreign preview transcoded (cached so re-hover is instant)
+     Bytes previewCacheVgs_;
 +#if defined(__vita__)
 +    // PS Vita: previews built on a worker (vita/src/preview_loader.h); the
 +    // waiting one's ticket and mix. Declared after data_: joined before it goes.
@@ -34,7 +34,7 @@ index a0842ff..1493bdc 100644
      std::string menuLoop_;  // the metamusic loop picked when the meta panel loaded
      // meta play_movie (FUN_0024edf8): one picture per NTSC frame, 48 kHz PCM on its
      // own stream, everything else frozen and silent; Green / X / Start skip.
-@@ -1637,10 +1648,35 @@ void App::endMovie() {
+@@ -1741,10 +1752,35 @@ void App::endMovie() {
  void App::songPreview(const std::string& id) {
      auto it = std::find_if(songs_.begin(), songs_.end(), [&](const SongInfo& s) { return s.id == id; });
      if (id.empty() || it == songs_.end()) {
@@ -68,9 +68,9 @@ index a0842ff..1493bdc 100644
 +    previewing_ = true;
 +#else
      try {
-         auto vgs = std::make_unique<VgsStream>(data_->read(it->audioPath));
-         std::vector<Mixer::Track> tracks(vgs->channels());
-@@ -1653,8 +1689,24 @@ void App::songPreview(const std::string& id) {
+         std::unique_ptr<VgsStream> vgs;
+         double loopStart = it->previewStartMs, loopEnd = it->previewEndMs;
+@@ -1774,8 +1810,24 @@ void App::songPreview(const std::string& id) {
      } catch (const std::exception& ex) {
          SDL_Log("preview %s: %s", id.c_str(), ex.what());
      }
@@ -95,7 +95,7 @@ index a0842ff..1493bdc 100644
  // Metamusic (FUN_0020dcd8 / FUN_0020e588): when the meta panel loads it
  // picks one of config/synth.dta (metamusic (volume 0.6) (music meta_loop1a
  // ... meta_loop1g)) at random and plays it looping; meta_music_stop /
-@@ -2711,6 +2763,9 @@ void App::frame() {
+@@ -2864,6 +2916,9 @@ void App::frame() {
          float dt = uiTicks_ ? float(now - uiTicks_) / 1e6f : 16.0f;
          uiTicks_ = now;
          ui_->update(std::min(dt, 100.0f));
@@ -106,7 +106,7 @@ index a0842ff..1493bdc 100644
          pollUserFiles();
          if (screen_ == Screen::Menu) ui_->draw();
 diff --git a/gd-game-01/engine/src/data/iso9660.cpp b/gd-game-01/engine/src/data/iso9660.cpp
-index 8bd46ad..12eede0 100644
+index fecb3aad..3fc2959a 100644
 --- a/gd-game-01/engine/src/data/iso9660.cpp
 +++ b/gd-game-01/engine/src/data/iso9660.cpp
 @@ -1,8 +1,14 @@
@@ -122,12 +122,12 @@ index 8bd46ad..12eede0 100644
 +#include <algorithm>
 +#endif
  #include <stdexcept>
- #include <string>
- #ifdef _WIN32
-@@ -75,12 +81,41 @@ std::unique_ptr<RandomFile> RandomFile::open(const std::string& path) {
-     std::FILE* f = openForReading(path);
-     if (!f) return nullptr;
-     uint64_t size = size64(f);
+ 
+ #include "gd/core/platform/chd.h"
+@@ -102,10 +108,19 @@ std::unique_ptr<RandomFile> RandomFile::open(const std::string& path) {
+         r->core_ = std::move(chd);
+         return r;
+     }
 +#if defined(__vita__)
 +    auto file = std::unique_ptr<RandomFile>(new RandomFile(f, size));
 +    file->vitaFd_ = sceIoOpen(path.c_str(), SCE_O_RDONLY, 0);
@@ -137,15 +137,17 @@ index 8bd46ad..12eede0 100644
 +#endif
  }
  
--RandomFile::~RandomFile() { std::fclose(f_); }
-+RandomFile::~RandomFile() {
+ RandomFile::~RandomFile() {
 +#if defined(__vita__)
 +    if (vitaFd_ >= 0) sceIoClose(vitaFd_);
 +#endif
-+    std::fclose(f_);
-+}
+     if (f_) std::fclose(f_);
+ }
  
- void RandomFile::read(uint64_t offset, void* dst, size_t size) {
+@@ -114,6 +129,24 @@ void RandomFile::read(uint64_t offset, void* dst, size_t size) {
+         if (offset + size > size_ || !core_->read(offset, dst, size)) throw std::runtime_error("read beyond end of file");
+         return;
+     }
 +#if defined(__vita__)
 +    // PS Vita: newlib's fread reached the memory card in small pieces, ~4 MB/s
 +    // (a 19 MB song in 5 s, hardware 2026-11-11). sceIoPread reads at an
@@ -168,7 +170,7 @@ index 8bd46ad..12eede0 100644
          throw std::runtime_error("read beyond end of file");
  }
 diff --git a/gd-game-01/engine/src/data/iso9660.h b/gd-game-01/engine/src/data/iso9660.h
-index 92716b3..635f39f 100644
+index c0031827..b29e656e 100644
 --- a/gd-game-01/engine/src/data/iso9660.h
 +++ b/gd-game-01/engine/src/data/iso9660.h
 @@ -1,5 +1,6 @@
@@ -178,10 +180,10 @@ index 92716b3..635f39f 100644
  #pragma once
  
  #include <cstdint>
-@@ -24,6 +25,9 @@ private:
-     RandomFile(std::FILE* f, uint64_t size) : f_(f), size_(size) {}
-     std::FILE* f_;
+@@ -28,6 +29,9 @@ private:
      uint64_t size_;
+     // A CHD disc image, read as the image it holds by gd-engine-core (GDUL-030).
+     std::unique_ptr<gd::core::platform::RandomAccessFile> core_;
 +#if defined(__vita__)
 +    int vitaFd_ = -1;  // PS Vita: an sceIo descriptor of the same file, read with sceIoPread
 +#endif
@@ -189,7 +191,7 @@ index 92716b3..635f39f 100644
  
  // Minimal read-only ISO 9660 directory lookup (enough for PS2 DVD images).
 diff --git a/gd-game-01/engine/src/data/vgs.cpp b/gd-game-01/engine/src/data/vgs.cpp
-index 87feab8..757a2e2 100644
+index c063d1dd..0c4a3ad3 100644
 --- a/gd-game-01/engine/src/data/vgs.cpp
 +++ b/gd-game-01/engine/src/data/vgs.cpp
 @@ -1,5 +1,6 @@
@@ -271,9 +273,9 @@ index 87feab8..757a2e2 100644
      int shift = b[0] & 0x0F;
      int filter = std::min(b[0] >> 4, 4);
      int f0 = kFilters[filter][0], f1 = kFilters[filter][1];
-@@ -69,10 +128,15 @@ void VgsStream::decode(float* const* out, int frames) {
- 
- void VgsStream::seek(uint64_t frame) {
+@@ -144,10 +203,15 @@ void VgsStream::seek(uint64_t frame) {
+         return;
+     }
      for (Channel& ch : channels_) {
 -        ch.nextBlock = std::min<size_t>(frame / 28, ch.blocks.size());
 +#if defined(__vita__)
@@ -290,7 +292,7 @@ index 87feab8..757a2e2 100644
              ch.pos = static_cast<int>(frame % 28);
          }
 diff --git a/gd-game-01/engine/src/data/vgs.h b/gd-game-01/engine/src/data/vgs.h
-index dfd4df7..348c244 100644
+index 82b8b2bd..62709627 100644
 --- a/gd-game-01/engine/src/data/vgs.h
 +++ b/gd-game-01/engine/src/data/vgs.h
 @@ -1,9 +1,13 @@
@@ -307,10 +309,10 @@ index dfd4df7..348c244 100644
  #include <string>
  #include <vector>
  
-@@ -15,6 +19,15 @@ class VgsStream {
- public:
-     // Throws std::runtime_error on malformed input.
+@@ -37,6 +41,15 @@ public:
      explicit VgsStream(Bytes data);
+     // Streaming mode: resample `src` to GH1's 44.1 kHz as the mixer pulls it.
+     explicit VgsStream(std::unique_ptr<PcmSource> src);
 +#if defined(__vita__)
 +    // PS Vita: only the blocks of [startMs, endMs] (endMs <= 0: to the end)
 +    // of a file whose channels alternate block by block, as every song .vgs
@@ -321,9 +323,9 @@ index dfd4df7..348c244 100644
 +    VgsStream(const std::function<size_t(uint64_t, uint8_t*, size_t)>& read, double startMs, double endMs);
 +#endif
  
-     int channels() const { return static_cast<int>(channels_.size()); }
-     int sampleRate() const { return sampleRate_; }
-@@ -40,4 +53,7 @@ private:
+     int channels() const { return src_ ? src_->channels() : static_cast<int>(channels_.size()); }
+     int sampleRate() const { return src_ ? kStreamRate : sampleRate_; }
+@@ -73,4 +86,7 @@ private:
      std::vector<Channel> channels_;
      int sampleRate_ = 44100;
      uint64_t lengthFrames_ = 0;

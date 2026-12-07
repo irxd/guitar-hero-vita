@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine/src/render/scene_renderer.cpp
-index 47e0b69..d1c41a9 100644
+index 47e0b69f..d1c41a96 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.cpp
 +++ b/gd-game-01/engine/src/render/scene_renderer.cpp
 @@ -1,5 +1,6 @@
@@ -150,7 +150,7 @@ index 47e0b69..d1c41a9 100644
  
  bool SceneRenderer::camera(const std::string& name, float aspect, Mat4& viewProj) const {
 diff --git a/gd-game-01/engine/src/render/scene_renderer.h b/gd-game-01/engine/src/render/scene_renderer.h
-index d8409a4..3311aff 100644
+index d8409a4c..3311aff9 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.h
 +++ b/gd-game-01/engine/src/render/scene_renderer.h
 @@ -1,5 +1,6 @@

@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/scene/anim.cpp b/gd-game-01/engine/src/scene/anim.cpp
-index 0902ef0..9a66da9 100644
+index 0902ef04..9a66da98 100644
 --- a/gd-game-01/engine/src/scene/anim.cpp
 +++ b/gd-game-01/engine/src/scene/anim.cpp
 @@ -1,5 +1,6 @@
@@ -37,7 +37,7 @@ index 0902ef0..9a66da9 100644
          if (!dirty_[i]) continue;
          const Xfm& pw = parent < order_.size() ? order_[parent].obj->transformable()->world : n.parentWorld0;
 diff --git a/gd-game-01/engine/src/scene/anim.h b/gd-game-01/engine/src/scene/anim.h
-index c458937..c7d2fd0 100644
+index c4589379..c7d2fd0d 100644
 --- a/gd-game-01/engine/src/scene/anim.h
 +++ b/gd-game-01/engine/src/scene/anim.h
 @@ -1,5 +1,6 @@

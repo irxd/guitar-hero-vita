@@ -1,4 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/crowd_renderer.cpp b/gd-game-01/engine/src/render/crowd_renderer.cpp
+index 54ff1474..eaaf6c72 100644
 --- a/gd-game-01/engine/src/render/crowd_renderer.cpp
 +++ b/gd-game-01/engine/src/render/crowd_renderer.cpp
 @@ -3,6 +3,7 @@
@@ -17,7 +18,7 @@ diff --git a/gd-game-01/engine/src/render/crowd_renderer.cpp b/gd-game-01/engine
  
  #include "data/dta.h"
  #include "data/game_data.h"
-@@ -186,6 +188,10 @@
+@@ -186,6 +188,10 @@ void CrowdRenderer::setCheatCrowd(int mode) { gCheatCrowd = mode; }
  void CrowdRenderer::setVitaMemberCap(int members) { gVitaMemberCap = std::max(-1, members); }
  bool CrowdRenderer::vitaShown() { return gVitaMemberCap >= 0; }
  void CrowdRenderer::setVitaImpostorGroups(int groups) { gVitaImpostorGroups = std::clamp(groups, 1, 6); }
@@ -28,7 +29,7 @@ diff --git a/gd-game-01/engine/src/render/crowd_renderer.cpp b/gd-game-01/engine
  #endif
  
  void CrowdRenderer::tempoEvent(const std::string& event) {
-@@ -539,6 +545,95 @@
+@@ -539,6 +545,95 @@ void CrowdRenderer::draw(const Mat4& viewProj) {
      Renderer::RenderState st;
      st.blend = Blend::Alpha;
      st.alphaCutout = true;
@@ -125,6 +126,7 @@ diff --git a/gd-game-01/engine/src/render/crowd_renderer.cpp b/gd-game-01/engine
          if (b.archetype >= int(members_.size()) || !members_[size_t(b.archetype)].target) continue;
          st.texture = members_[size_t(b.archetype)].target;
 diff --git a/gd-game-01/engine/src/render/crowd_renderer.h b/gd-game-01/engine/src/render/crowd_renderer.h
+index d5b6a9dc..e6ab328b 100644
 --- a/gd-game-01/engine/src/render/crowd_renderer.h
 +++ b/gd-game-01/engine/src/render/crowd_renderer.h
 @@ -3,6 +3,7 @@
@@ -135,7 +137,7 @@ diff --git a/gd-game-01/engine/src/render/crowd_renderer.h b/gd-game-01/engine/s
  #pragma once
  
  #include <array>
-@@ -63,6 +64,7 @@
+@@ -63,6 +64,7 @@ public:
      // The crowd cut-outs (impostors) re-rendered in this many groups, one group
      // a frame (2 at 30 FPS: each at 15 Hz; 3 at 60 FPS: each at 20 Hz).
      static void setVitaImpostorGroups(int groups);
@@ -143,7 +145,7 @@ diff --git a/gd-game-01/engine/src/render/crowd_renderer.h b/gd-game-01/engine/s
  #endif
  
  private:
-@@ -96,6 +98,15 @@
+@@ -96,6 +98,15 @@ private:
      std::vector<Member> members_;  // crowd0.. in creation order; 0..5 are the impostor archetypes
  #if defined(__vita__)
      int vitaImpostorFrame_ = 0;  // PS Vita: impostors refreshed half per frame (all on the first)

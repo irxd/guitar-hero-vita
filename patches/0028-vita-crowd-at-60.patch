@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index 1a6d5aa..7de1289 100644
+index 62024149..a0d30e06 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
 @@ -10,6 +10,7 @@
@@ -10,7 +10,7 @@ index 1a6d5aa..7de1289 100644
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -474,7 +475,8 @@ private:
+@@ -521,7 +522,8 @@ private:
      // PS Vita Performance Mode > Notes Only: the next song loads no venue,
      // and one already loaded is not drawn (the highway on black).
      bool vitaNotesOnly_ = false;
@@ -20,7 +20,7 @@ index 1a6d5aa..7de1289 100644
  #endif
      // [I] Enhanced Settings' backdrop: a medium venue (big_club) posed once and
      // frozen, filmed close on the singer's microphone. Loaded at startup and
-@@ -2205,7 +2207,12 @@ void App::applyEnhanced() {
+@@ -2331,7 +2333,12 @@ void App::applyEnhanced() {
  #if defined(__vita__)
      renderer_.setFrameCap(vitaFrameCap(enhanced("max_fps").str()));
      vitaNotesOnly_ = enhanced("max_fps").str() == "notes";
@@ -35,7 +35,7 @@ index 1a6d5aa..7de1289 100644
  #else
      renderer_.setFrameCap(enhanced("max_fps").str() == "unlimited" ? 0 : std::clamp(enhancedInt("max_fps"), 30, 1000));
 diff --git a/gd-game-01/engine/src/render/crowd_renderer.cpp b/gd-game-01/engine/src/render/crowd_renderer.cpp
-index f30bc1b..54ff147 100644
+index f30bc1bf..54ff1474 100644
 --- a/gd-game-01/engine/src/render/crowd_renderer.cpp
 +++ b/gd-game-01/engine/src/render/crowd_renderer.cpp
 @@ -1,6 +1,7 @@
@@ -106,7 +106,7 @@ index f30bc1b..54ff147 100644
          // FUN_00172350: R_imp = C * M^T * R_A (row vectors), the archetype seen
          // from the main camera's direction as if it faced the crowd frame M,
 diff --git a/gd-game-01/engine/src/render/crowd_renderer.h b/gd-game-01/engine/src/render/crowd_renderer.h
-index 4cd23e6..d5b6a9d 100644
+index 4cd23e69..d5b6a9dc 100644
 --- a/gd-game-01/engine/src/render/crowd_renderer.h
 +++ b/gd-game-01/engine/src/render/crowd_renderer.h
 @@ -2,6 +2,7 @@

@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index 7de1289..40b13e1 100644
+index a0d30e06..11e446a4 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
 @@ -11,6 +11,7 @@
@@ -10,7 +10,7 @@ index 7de1289..40b13e1 100644
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -1550,8 +1551,9 @@ void App::movieFrame() {
+@@ -1654,8 +1655,9 @@ void App::movieFrame() {
          if (m.frame.width == 0) return;
          if (!m.texture) m.texture = renderer_.createTexture(m.frame);
          else if (changed) renderer_.updateTexture(m.texture, m.frame);

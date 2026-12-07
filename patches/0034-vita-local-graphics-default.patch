@@ -1,33 +1,84 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index 011a487..aa96a15 100644
+index 81c96e3c..bcbfb8cb 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,8 @@
  // Modified by irxd on 2026-11-12: PS Vita: at 60 FPS 4 3D crowd members (8 at 30) and the cut-outs refreshed a third a frame.
  // Modified by irxd on 2026-11-13: PS Vita: movies stretched to the full screen (movieFrame).
  // Modified by irxd on 2026-11-13: PS Vita: the first screen's fallback name reads GH Vita (drawLogo).
 +// Modified by irxd on 2026-11-14: PS Vita: the graphics backend default stays local (upstream's new Vulkan default left out).
++// Modified by irxd on 2026-12-08: PS Vita: the audio backend default stays local too (upstream's new miniaudio default left out).
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -201,8 +202,9 @@ std::map<std::string, Json> profileValues(bool deck) {
- }
- 
- // The graphics backend a fresh start uses (GDALL-050, owner 11-13): Vulkan on
--// Windows and Linux (Steam Deck too), local on macOS and Android.
--#if !defined(__APPLE__) && !defined(__ANDROID__)
-+// Windows and Linux (Steam Deck too), local on macOS and Android (and the
-+// PS Vita: vitaGL is its only backend).
-+#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__vita__)
+@@ -215,11 +217,21 @@ std::map<std::string, Json> profileValues(bool deck) {
+ // Android, sdl3 on macOS. (Supersedes GDALL-050's macOS/Android = local.)
+ // NOTE: gd01's Android rendering used GLES ("local"); Vulkan on Android falls
+ // back to local if the core Vulkan path can't start (local is kept for now).
+-#if defined(__APPLE__)
++// PS Vita: local (vitaGL is its only backend).
++#if defined(__vita__)
++constexpr const char* kDefaultGraphicsBackend = "local";
++#elif defined(__APPLE__)
+ constexpr const char* kDefaultGraphicsBackend = "sdl3";
+ #else
  constexpr const char* kDefaultGraphicsBackend = "vulkan";
+ #endif
++// The audio backend a fresh start uses: miniaudio (wave 20261118 §4); local on
++// the PS Vita (its build has no gd-engine-core audio backend).
++#if defined(__vita__)
++constexpr const char* kDefaultAudioBackend = "local";
++#else
++constexpr const char* kDefaultAudioBackend = "miniaudio";
++#endif
+ // enhanced.json's settings_version: 2 = Vulkan the default on Windows / Linux
+ // (GDALL-050); 3 = wave 20261118 §4 fleet defaults (core backends everywhere,
+ // FPS counter on, full-screen no border, 1080p, sharp UI, bloom off, per-OS
+@@ -266,7 +278,7 @@ const std::map<std::string, Json>& enhancedDefaults() {
+         // once at start-up (startupGraphicsBackend / startupAudioBackend); no
+         // Mode button sets them. Graphics: Vulkan on Windows / Linux (GDALL-050),
+         // local elsewhere.
+-        {"graphics_backend", Json::string(kDefaultGraphicsBackend)}, {"audio_backend", Json::string("miniaudio")},
++        {"graphics_backend", Json::string(kDefaultGraphicsBackend)}, {"audio_backend", Json::string(kDefaultAudioBackend)},
+         };
+         for (auto& [k, v] : profileValues(false)) m[k] = v;
+         return m;
+@@ -367,7 +379,7 @@ void migrateEnhanced(Json& e) {
+         if (e.has("graphics_backend") && e["graphics_backend"].type == Json::Type::String && e["graphics_backend"].s == "local")
+             e.set("graphics_backend", Json::string(kDefaultGraphicsBackend));
+         if (e.has("audio_backend") && e["audio_backend"].type == Json::Type::String && e["audio_backend"].s == "local")
+-            e.set("audio_backend", Json::string("miniaudio"));
++            e.set("audio_backend", Json::string(kDefaultAudioBackend));
+     }
+     // XInput and Rock Band guitars are always on now; Ground Fog and Light
+     // Streaks were removed (1.1.7): their saved values are dropped.
+@@ -3470,13 +3482,15 @@ int inputSelfTest() {
+     // everywhere — Vulkan on Win/Linux/Deck/Android, sdl3 on macOS; audio
+     // miniaudio. No Mode button sets them; a value this build does not offer is
+     // dropped at load.
+-#if defined(__APPLE__)
++#if defined(__vita__)
++    const std::string wantGraphics = "local";  // PS Vita: vitaGL is its only backend
++#elif defined(__APPLE__)
+     const std::string wantGraphics = "sdl3";
  #else
- constexpr const char* kDefaultGraphicsBackend = "local";
-@@ -3225,7 +3227,7 @@ int inputSelfTest() {
-     // GDCORE-006 / GDALL-050: graphics default Vulkan on Windows / Linux, local
-     // elsewhere; audio default local; no Mode button sets them; a value this
-     // build does not offer is dropped at load.
--#if !defined(__APPLE__) && !defined(__ANDROID__)
-+#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__vita__)
      const std::string wantGraphics = "vulkan";
- #else
-     const std::string wantGraphics = "local";
+ #endif
+-    check(enhancedDefaults().at("graphics_backend").str() == wantGraphics && enhancedDefaults().at("audio_backend").str() == "miniaudio",
+-          ("backends default: graphics " + wantGraphics + ", audio miniaudio").c_str());
++    check(enhancedDefaults().at("graphics_backend").str() == wantGraphics && enhancedDefaults().at("audio_backend").str() == kDefaultAudioBackend,
++          ("backends default: graphics " + wantGraphics + ", audio " + kDefaultAudioBackend).c_str());
+     {
+         StartupBackends saved = startupBackends();
+         latchStartupBackends(Json::object());
+@@ -3488,8 +3502,8 @@ int inputSelfTest() {
+     // current file stays.
+     Json mig = Json::parse(R"({"graphics_backend":"local","audio_backend":"local"})");
+     migrateEnhanced(mig);
+-    check(mig["graphics_backend"].str() == wantGraphics && mig["audio_backend"].str() == "miniaudio" && mig["settings_version"].num() == kEnhancedVersion,
+-          ("old enhanced.json: local backends -> " + wantGraphics + " / miniaudio").c_str());
++    check(mig["graphics_backend"].str() == wantGraphics && mig["audio_backend"].str() == kDefaultAudioBackend && mig["settings_version"].num() == kEnhancedVersion,
++          ("old enhanced.json: local backends -> " + wantGraphics + " / " + kDefaultAudioBackend).c_str());
+     migrateEnhanced(mig);
+     check(mig["graphics_backend"].str() == wantGraphics, "migrated twice: same");
+     mig = Json::parse(R"({"settings_version":3,"graphics_backend":"local"})");

@@ -1,0 +1,23 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+index 3a3d6d06..bb48ba27 100644
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -24,6 +24,7 @@
+ // Modified by irxd on 2026-11-19: PS Vita: defaults Max FPS 60 and Crowd off.
+ // Modified by irxd on 2026-11-20: PS Vita: in a song only Start pauses (Circle's Back no longer does).
+ // Modified by irxd on 2026-11-24: PS Vita: a retry frees the old venue's GPU memory before the new venue loads.
++// Modified by irxd on 2026-12-08: PS Vita: Sharper Text & Sprites stays off (upstream 1.1.16 fleet default left out).
+ #include "app.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -213,6 +214,10 @@ std::map<std::string, Json> profileValues(bool deck) {
+                                                     {"bokeh", t("none")}, {"crowd", b(false)}, {"shake_whammy", b(false)},
+                                                     {"button_layout", t("1")}, {"rear_strum", b(false)}})
+         d[k] = v;
++    // Sharper Text & Sprites stays off (upstream's fleet default turned it on
++    // in 1.1.16): it builds upscaled copies of the menu textures, and video
++    // memory is the Vita's tightest budget; the setting is hidden on the Vita.
++    d["sharp_ui"] = b(false);
+ #else
+ #if defined(GD01_STEAM_DECK)
+     deck = true;

@@ -1,4 +1,5 @@
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
+index b7503597..baeab3cf 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
 @@ -9,6 +9,7 @@
@@ -9,7 +10,7 @@ diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input
  #include "input/input.h"
  
  #include <algorithm>
-@@ -906,7 +907,15 @@
+@@ -953,7 +954,15 @@ Input::ActionSet Input::actionsOf(const std::array<bool, size_t(Control::Count)>
          switch (C(c)) {
          case C::Green: case C::Red: case C::Yellow: case C::Blue: case C::Orange: {
              int fret = int(c) - int(C::Green);

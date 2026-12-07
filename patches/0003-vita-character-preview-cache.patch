@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index f052861..d2bf6d4 100644
+index dfb94486..1dd0599d 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index f052861..d2bf6d4 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -267,7 +268,14 @@ private:
+@@ -268,7 +269,14 @@ private:
              }
          }
          if (!best || best->priority >= n) return;

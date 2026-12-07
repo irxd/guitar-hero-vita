@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/game/venue_camera.cpp b/gd-game-01/engine/src/game/venue_camera.cpp
-index 1bf2a6b..66b1c71 100644
+index 1bf2a6b0..8499737d 100644
 --- a/gd-game-01/engine/src/game/venue_camera.cpp
 +++ b/gd-game-01/engine/src/game/venue_camera.cpp
 @@ -1,9 +1,13 @@

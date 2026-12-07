@@ -1,16 +1,16 @@
 diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
-index fad1e6bc..91d67832 100644
+index bcbfb8cb..aad20886 100644
 --- a/gd-game-01/engine/src/app.cpp
 +++ b/gd-game-01/engine/src/app.cpp
-@@ -14,6 +14,7 @@
- // Modified by irxd on 2026-11-13: PS Vita: movies stretched to the full screen (movieFrame).
+@@ -15,6 +15,7 @@
  // Modified by irxd on 2026-11-13: PS Vita: the first screen's fallback name reads GH Vita (drawLogo).
  // Modified by irxd on 2026-11-14: PS Vita: the graphics backend default stays local (upstream's new Vulkan default left out).
+ // Modified by irxd on 2026-12-08: PS Vita: the audio backend default stays local too (upstream's new miniaudio default left out).
 +// Modified by irxd on 2026-11-15: PS Vita: Rear Touch Strum setting (off by default).
  #include "app.h"
  
  #include <SDL3/SDL.h>
-@@ -184,7 +185,7 @@ std::map<std::string, Json> profileValues(bool deck) {
+@@ -201,7 +202,7 @@ std::map<std::string, Json> profileValues(bool deck) {
      // Crowd on: at most 8 3D members (the widest shots drew ~23, 9 ms a frame).
      for (auto& [k, v] : std::map<std::string, Json>{{"screen_mode", t("fullscreen")}, {"max_fps", t("30")}, {"internal_res", t("448")},
                                                      {"bokeh", t("none")}, {"crowd", b(true)}, {"shake_whammy", b(false)},
@@ -19,7 +19,7 @@ index fad1e6bc..91d67832 100644
          d[k] = v;
  #else
  #if defined(GD01_STEAM_DECK)
-@@ -2259,6 +2260,9 @@ void App::applyEnhanced() {
+@@ -2404,6 +2405,9 @@ void App::applyEnhanced() {
      // Controls: touch (SDL's touch-made mouse events only while it is off), XInput joypads, Rock Band guitars.
      input_.setTouch(enhancedOn("touch"));
      input_.setShakeWhammy(enhancedOn("shake_whammy"));
@@ -30,7 +30,7 @@ index fad1e6bc..91d67832 100644
      input_.setGamepadPlay(true);  // XInput controllers and Rock Band guitars are always on
      input_.setRockBand(true);
 diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
-index 2e774f4b..5b0ee7ef 100644
+index ed47a36e..85c65b2c 100644
 --- a/gd-game-01/engine/src/input/input.cpp
 +++ b/gd-game-01/engine/src/input/input.cpp
 @@ -6,6 +6,7 @@
@@ -53,7 +53,7 @@ index 2e774f4b..5b0ee7ef 100644
  
  // controllers.json, version 2 (1.1.7, the universal controls) by Input::Control.
  const char* const kControlKeys[] = {"start", "select", "menu_up", "menu_down", "guitar_start", "guitar_select", "strum_up",
-@@ -616,10 +622,21 @@ void Input::handle(const SDL_Event& e, std::vector<InputEvent>& out) {
+@@ -624,10 +630,21 @@ void Input::handle(const SDL_Event& e, std::vector<InputEvent>& out) {
      case SDL_EVENT_FINGER_DOWN:
      case SDL_EVENT_FINGER_UP:
      case SDL_EVENT_FINGER_CANCELED:
@@ -75,7 +75,7 @@ index 2e774f4b..5b0ee7ef 100644
          if (touch_) touchMotion(e.tfinger);
          break;
      case SDL_EVENT_KEY_DOWN:
-@@ -1355,6 +1372,23 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
+@@ -1402,6 +1419,23 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
      if (std::abs(fg.mx - fg.x0) > kSlide || std::abs(fg.my - fg.y0) > kSlide) fg.moved = true;
  }
  
@@ -100,7 +100,7 @@ index 2e774f4b..5b0ee7ef 100644
      const uint64_t ts = f.timestamp;
      const bool game = inGame();
 diff --git a/gd-game-01/engine/src/input/input.h b/gd-game-01/engine/src/input/input.h
-index ab9ab982..f015545e 100644
+index 85ff975b..9a0a51bd 100644
 --- a/gd-game-01/engine/src/input/input.h
 +++ b/gd-game-01/engine/src/input/input.h
 @@ -1,5 +1,6 @@
@@ -110,7 +110,7 @@ index ab9ab982..f015545e 100644
  #pragma once
  
  #include <SDL3/SDL.h>
-@@ -228,6 +229,12 @@ public:
+@@ -272,6 +273,12 @@ public:
      float shakeWhammyValue() const { return shakeActive_ ? shakeValue_ : 0.0f; }
      bool shakeWhammyActive() const { return shakeActive_; }
      std::vector<std::pair<float, float>> takeMenuTaps() { return std::move(menuTaps_); }
@@ -123,7 +123,7 @@ index ab9ab982..f015545e 100644
  
      // The touch settings (Gamepads screen > Touch Screen; controllers.json "touch").
      static constexpr int kTouchOptions = 4;
-@@ -327,6 +334,10 @@ private:
+@@ -372,6 +379,10 @@ private:
      void closeShake();
      SDL_Sensor* shakeSensor_ = nullptr;
      bool shakeOn_ = true, shakeTried_ = false, shakeActive_ = false, shakeGravInit_ = false;
@@ -135,7 +135,7 @@ index ab9ab982..f015545e 100644
      uint64_t shakeLastSampleNs_ = 0, shakeActiveUntilNs_ = 0, shakeLastStrongNs_ = 0;
      int shakeStrongCount_ = 0;
 diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
-index 45a64a15..4eadf593 100644
+index 2d6be4bc..aaabf411 100644
 --- a/gd-game-01/engine/src/ui/select_panels.cpp
 +++ b/gd-game-01/engine/src/ui/select_panels.cpp
 @@ -5,6 +5,7 @@
@@ -146,7 +146,7 @@ index 45a64a15..4eadf593 100644
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -1094,6 +1095,9 @@ private:
+@@ -1109,6 +1110,9 @@ private:
              {Kind::Check, "shake_whammy", "Shake for Whammy", true,
               "Shake the Vita during a song to use the whammy bar: keep shaking to hold it, stop to let go. Whammy bends "
               "the note and fills Star Power faster on a Star Power note. The right stick keeps working."},

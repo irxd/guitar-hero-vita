@@ -1,7 +1,7 @@
 # Changes from Guitar Dream Engine
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
-Forked from: https://github.com/mbracali/prj-gd-engine at `929477cafaa3675a309acf48c9e573cc563d906b` (2026-11-09), on 2026-11-10; rebased onto `6e76ea60262b4164cb886f5ce446dd7bcd540b80` (gd01 1.1.13) on 2026-11-14
+Forked from: https://github.com/mbracali/prj-gd-engine at `929477cafaa3675a309acf48c9e573cc563d906b` (2026-11-09), on 2026-11-10; rebased onto `6e76ea60262b4164cb886f5ce446dd7bcd540b80` (gd01 1.1.13) on 2026-11-14; onto `f0ff8d17` (gd01 1.1.16) on 2026-12-08
 
 This repository does not carry a copy of the upstream sources. It holds a
 PS Vita build of `gd-game-01` made of:
@@ -90,6 +90,11 @@ platforms build exactly as upstream.
 | 2026-11-24 | `0052-vita-free-flare-queries.patch` | `gd-game-01/engine/src/render/renderer.cpp`, `renderer.h`, `scene_renderer.cpp` | PS Vita: `~SceneRenderer` frees the lens flare occlusion queries (`Renderer::deleteQueries`). Upstream never deletes them, so they used up vitaGL's fixed pool of 128 venue by venue; `glGenQueries` then left ids at 0 and `glBeginQuery` with id 0 crashed (issue #6, C2-12828-1 after ~1 h; the leak is upstream's, on every OpenGL ES platform). A query id of 0 is never begun or read: that point's flare stays hidden, logged once. ghvita.log lines when queries are created and freed, with the live count |
 | 2026-11-24 | `0053-vita-free-crowd-render-targets.patch` | `gd-game-01/engine/src/render/renderer.cpp`, `renderer.h`, `crowd_renderer.cpp`, `crowd_renderer.h` | PS Vita: `~CrowdRenderer` frees the 6 impostor render targets (`Renderer::deleteRenderTarget`: texture, depth renderbuffer, framebuffer). Upstream never frees them, so every venue left 6 of each behind for the session (issue #6) |
 | 2026-11-24 | `0054-vita-retry-flush-gpu-frees.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: when `startSong` drops a venue that is still loaded (a retry or restart: no frames since), `vita::flushGpuFrees()` (`vita/src/vita_platform.cpp`) frees the old venue's GPU memory before the new one loads. vitaGL frees released memory only a few frame swaps later, so a retry loaded the new venue with the old one's memory still held (0 MB VRAM, heap 176 MB; issue #6) |
+| 2026-12-08 | all patches | (rebase) | Refreshed for upstream `f0ff8d17` (gd01 1.1.16). Merged with upstream changes by hand: 0001, 0004, 0015, 0020 (the Vita's `sceIoPread` path after upstream's new CHD reader), 0034, 0040, 0050; the rest only moved |
+| 2026-12-08 | `0034-vita-local-graphics-default.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: graphics `local` in upstream's new backend defaults (Vulkan / sdl3), and the audio default stays `local` too (`kDefaultAudioBackend`; upstream's is now miniaudio, which the Vita build does not have) |
+| 2026-12-08 | `0040-vita-tutorial-pause-menu.patch` | `gd-game-01/engine/src/app.cpp` | Upstream fixed the tutorial pause menu in 1.1.16 (`tutorialMenuUp`, #98); the Vita patch now only adds the `tutorial_quit` screen to it |
+| 2026-12-08 | `0050-vita-start-only-pause.patch` | `gd-game-01/engine/src/app.cpp` | Same change in its own `__vita__` block (the block it sat in was 0040's) |
+| 2026-12-08 | `0055-vita-sharp-ui-off.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: Sharper Text & Sprites (`sharp_ui`) stays off; upstream 1.1.16 turned it on for every OS, and the Vita hides the setting (upscaled menu textures cost video memory) |
 | 2026-11-14 | 0008, 0009, 0015, 0016, 0017, 0018, 0019, 0020 | (rename) | Comments say `ghvita.log` instead of `gd01.log`; the environment variables `GD01_VITA_CULL`, `GD01_VITA_SEED` and `GD01_VITA_MERGE` are now `GHVITA_CULL`, `GHVITA_SEED` and `GHVITA_MERGE`. No change in behaviour |
 | 2026-11-11 | `0020-vita-async-song-preview.patch` (updated) | `gd-game-01/engine/src/data/iso9660.h`, `gd-game-01/engine/src/data/iso9660.cpp`, `gd-game-01/engine/src/data/vgs.cpp` | PS Vita: `RandomFile::read` uses `sceIoPread` (positional, 4 MB pieces) instead of fseek + fread: ~3x faster disc reads, safe from the preview thread without a lock |
 
@@ -115,10 +120,15 @@ platforms build exactly as upstream.
 | 2026-11-10 | `README.md`, `CLAUDE.md`, `docs/port-plan.md` | Project documentation |
 | 2026-11-15 | `tools/release-vita.sh`, `docs/releases/` | Release build: a clean VPK build plus the full source it was built from (our tree, the patched upstream engine, the generated SPIR-V headers, vitaGL's source), release notes and checksums in `dist/` |
 | 2026-11-15 | `vita/CMakeLists.txt` (updated) | The port's own version (0.1.0, `GHVITA_VERSION`) apart from gd01's (read from upstream's CMakeLists.txt, `GD01_VERSION`); title ID `GHVT00001` |
+| 2026-12-08 | `vita/src/foreign_songs_stub.cpp` | Custom Songs left out on the Vita: no foreign songs, loud log if reached (replaces upstream's `game/foreign_songs.cpp`, which needs gd-engine-core's game readers) |
+| 2026-12-08 | `vita/src/chd_stub.cpp` | CHD images left out on the Vita: `isChdSignature` and a `RandomAccessFile::open` that logs and fails (upstream's needs gd-engine-core platform and libchdr) |
+| 2026-12-08 | `vita/CMakeLists.txt` (updated) | gd01 1.1.16: `ui/custom_songs_panel.cpp`, the two stubs, gd-engine-core platform headers |
 
 ## Vita-only differences in behaviour
 
 - No Vulkan upscalers (FSR / DLSS), no HDR, no MIDI input, no launcher.
+- No Custom Songs (songs from other Guitar Hero / Rock Band discs) and no CHD disc images: use an .iso (gd01 1.1.16 features the Vita build leaves out).
+- Audio plays through the local (SDL) backend; Sharper Text & Sprites stays off.
 - Enhanced Settings defaults as in patch 0001; the Enhanced Settings screen has no venue backdrop.
 - Button play on the Vita's pad instead of a guitar; touch controls off by default. Button Layout 3 (PS2) puts green and blue on the rear touchpad's halves (patch 0048).
 - Rear Touch Strum (optional, off by default): a tap on the rear touchpad strums. Otherwise the rear touchpad does nothing (patch 0036); its left and right halves can be bound on the Gamepads screen as Rear Left / Rear Right, and press only in a song (patch 0047).

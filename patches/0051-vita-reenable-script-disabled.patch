@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
-index a67b092..b3a211d 100644
+index a73bee55..1cc061d5 100644
 --- a/gd-game-01/engine/src/ui/ui_system.cpp
 +++ b/gd-game-01/engine/src/ui/ui_system.cpp
 @@ -1,6 +1,7 @@
@@ -37,7 +37,7 @@ index a67b092..b3a211d 100644
  };
  
  // `ui` (UIManager_t1_v1 0x20aa28).
-@@ -1587,6 +1601,9 @@ bool UiSystem::PanelObj::handleNative(Interp& in, const std::string& msg, std::v
+@@ -1599,6 +1613,9 @@ bool UiSystem::PanelObj::handleNative(Interp& in, const std::string& msg, std::v
          } else if (scene_->state(c) != UiResources::Disabled) {
              if (c == focus_) navigate(Down);
              scene_->setState(c, UiResources::Disabled);

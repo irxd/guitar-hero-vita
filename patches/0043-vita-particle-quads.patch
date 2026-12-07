@@ -1,4 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/render/renderer.cpp
+index b7968a18..a8c9a71d 100644
 --- a/gd-game-01/engine/src/render/renderer.cpp
 +++ b/gd-game-01/engine/src/render/renderer.cpp
 @@ -4,6 +4,7 @@
@@ -9,7 +10,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
  #include "render/renderer.h"
  #if defined(__vita__)
  #include "vita_display.h"  // the Vita port's vita/src: vblank interval
-@@ -1088,6 +1089,36 @@
+@@ -1088,6 +1089,36 @@ void Renderer::updateMesh(int mesh, const std::vector<Vertex>& vertices, const s
      m.count = static_cast<int>(indices.size());
  }
  
@@ -47,6 +48,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/r
      if (core_) return core_->drawMesh(mesh, mvp, st);
      if (mesh <= 0 || meshes_[mesh].count == 0) return;
 diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/render/renderer.h
+index acb3db3a..4c0ec467 100644
 --- a/gd-game-01/engine/src/render/renderer.h
 +++ b/gd-game-01/engine/src/render/renderer.h
 @@ -2,6 +2,7 @@
@@ -57,7 +59,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/ren
  #pragma once
  
  #include <SDL3/SDL.h>
-@@ -136,6 +137,12 @@
+@@ -136,6 +137,12 @@ public:
      int createMesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
      // Replaces a mesh's contents (for text that changes).
      void updateMesh(int mesh, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
@@ -70,7 +72,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/ren
      struct RenderState {
          int texture = 0;
          Blend blend = Blend::Opaque;
-@@ -260,6 +267,7 @@
+@@ -268,6 +275,7 @@ private:
      bool vitaLocsOpaque_ = false;
      void initVitaOpaqueProgram();
      void vitaUseLocations(bool opaque);
@@ -79,6 +81,7 @@ diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/ren
      int uMvp_ = -1, uTex_ = -1, uUseTex_ = -1;
      int uTexgen_ = -1, uTexU_ = -1, uTexO_ = -1, uEye_ = -1, uCamRight_ = -1, uCamUp_ = -1, uTexDecal_ = -1;
 diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine/src/render/scene_renderer.cpp
+index d65bb071..118cf77e 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.cpp
 +++ b/gd-game-01/engine/src/render/scene_renderer.cpp
 @@ -4,6 +4,7 @@
@@ -89,7 +92,7 @@ diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine
  #include "render/scene_renderer.h"
  
  #include "render/gl.h"
-@@ -887,6 +888,44 @@
+@@ -887,6 +888,44 @@ void SceneRenderer::drawParticles(const SceneObject& o, const Mat4& viewProj, co
      Mat4 space = p.relativeMotion >= 1 ? model * Mat4::fromRowXfm(p.trans.world.rot, p.trans.world.pos) : model;
      // The camera's right / up in world space (rows 0 and 2).
      const auto& c = camera_.rot;
@@ -134,7 +137,7 @@ diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine
      std::vector<Vertex> verts;
      std::vector<uint32_t> idx;
      verts.reserve(p.live.size() * 4);
-@@ -933,6 +972,7 @@
+@@ -933,6 +972,7 @@ void SceneRenderer::drawParticles(const SceneObject& o, const Mat4& viewProj, co
      int& mesh = particleMeshes_[o.name];
      if (mesh) renderer_.updateMesh(mesh, verts, idx);
      else mesh = renderer_.createMesh(verts, idx);
@@ -143,9 +146,10 @@ diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine
      st.depthWrite = false;
      if (mo && mo->mat) {
 diff --git a/gd-game-01/engine/src/render/scene_renderer.h b/gd-game-01/engine/src/render/scene_renderer.h
+index 1b8902c5..8c0bd679 100644
 --- a/gd-game-01/engine/src/render/scene_renderer.h
 +++ b/gd-game-01/engine/src/render/scene_renderer.h
-@@ -271,6 +271,9 @@
+@@ -271,6 +271,9 @@ private:
      void vitaDrawSingle(const VitaPiece& p);
      void vitaFlush();
      bool vitaBatching_ = false;

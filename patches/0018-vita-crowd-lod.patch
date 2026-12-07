@@ -1,5 +1,5 @@
 diff --git a/gd-game-01/engine/src/render/crowd_renderer.cpp b/gd-game-01/engine/src/render/crowd_renderer.cpp
-index c03ed5b..f30bc1b 100644
+index c03ed5bd..f30bc1bf 100644
 --- a/gd-game-01/engine/src/render/crowd_renderer.cpp
 +++ b/gd-game-01/engine/src/render/crowd_renderer.cpp
 @@ -1,5 +1,7 @@
@@ -113,7 +113,7 @@ index c03ed5b..f30bc1b 100644
          // from the main camera's direction as if it faced the crowd frame M,
          // around its centre A.world * (0, 0, h/2).
 diff --git a/gd-game-01/engine/src/render/crowd_renderer.h b/gd-game-01/engine/src/render/crowd_renderer.h
-index eb608ae..4cd23e6 100644
+index eb608aed..4cd23e69 100644
 --- a/gd-game-01/engine/src/render/crowd_renderer.h
 +++ b/gd-game-01/engine/src/render/crowd_renderer.h
 @@ -1,5 +1,7 @@
@@ -150,7 +150,7 @@ index eb608ae..4cd23e6 100644
      std::vector<int> active_;      // active_[i] stands on the region's instance i
      std::vector<int> leaving_;     // members cut at Boot: they stay until off screen
 diff --git a/gd-game-01/engine/src/render/venue_renderer.cpp b/gd-game-01/engine/src/render/venue_renderer.cpp
-index 0a60673..bd1cd4c 100644
+index 88506d5f..4a62d23b 100644
 --- a/gd-game-01/engine/src/render/venue_renderer.cpp
 +++ b/gd-game-01/engine/src/render/venue_renderer.cpp
 @@ -1,6 +1,7 @@
