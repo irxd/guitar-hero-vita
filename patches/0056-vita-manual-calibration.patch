@@ -1,0 +1,31 @@
+diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
+index 534a1e8..e9cb7a4 100644
+--- a/gd-game-01/engine/src/ui/select_panels.cpp
++++ b/gd-game-01/engine/src/ui/select_panels.cpp
+@@ -10,6 +10,7 @@
+ // Modified by irxd on 2026-11-15: PS Vita: Rear Touch Strum's help reworded (hold the fret, tap to strum).
+ // Modified by irxd on 2026-11-19: PS Vita: Rear Touch Strum's help names the bindable rear halves.
+ // Modified by irxd on 2026-11-19: PS Vita: Button Layout 3 (PS2: L2 L R R2 Cross) in the choice and its drawn help.
++// Modified by irxd on 2026-12-08: PS Vita: Audio Delay and Video Delay set by hand in Enhanced Settings (issue #4).
+ #include "ui/select_panels.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -1133,6 +1134,18 @@ private:
+             {Kind::Button, "calibrate_reset", "Reset Calibration", true,
+              "Removes the calibration: the audio and video delays go back to 0 ms, as before calibrating.",
+              {{"", "Reset"}}},
++#if defined(__vita__)
++            // PS Vita: the two delays set by hand too (irxd/guitar-hero-vita#4),
++            // in the range enhanced.json accepts (enhancedRanges, app.cpp).
++            {Kind::Slider, "audio_offset", "Audio Delay", true,
++             "Sets the audio delay by hand, in ms (what Calibrate measures). Raise it if your hits are judged late "
++             "although they sound in time with the music; lower it, below 0 if needed, if they are judged early.",
++             {}, nullptr, nullptr, -300, 500, 1, " ms"},
++            {Kind::Slider, "video_offset", "Video Delay", true,
++             "Sets the video delay by hand, in ms (what Calibrate measures). Raise it if the notes reach the strike "
++             "line after you hear them; lower it, below 0 if needed, if they reach it before.",
++             {}, nullptr, nullptr, -300, 500, 1, " ms"},
++#endif
+             {Kind::Separator, "", "", true, ""},
+             {Kind::Section, "graphics", "PERFORMANCE & GRAPHICS", true, "Window, frame rate and image quality."},
+             // engine-backend-guidelines.md 4 (GDCORE-006): the gd-engine-core
