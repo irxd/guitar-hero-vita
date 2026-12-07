@@ -94,7 +94,7 @@ platforms build exactly as upstream.
 | 2026-12-08 | `0034-vita-local-graphics-default.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: graphics `local` in upstream's new backend defaults (Vulkan / sdl3), and the audio default stays `local` too (`kDefaultAudioBackend`; upstream's is now miniaudio, which the Vita build does not have) |
 | 2026-12-08 | `0040-vita-tutorial-pause-menu.patch` | `gd-game-01/engine/src/app.cpp` | Upstream fixed the tutorial pause menu in 1.1.16 (`tutorialMenuUp`, #98); the Vita patch now only adds the `tutorial_quit` screen to it |
 | 2026-12-08 | `0050-vita-start-only-pause.patch` | `gd-game-01/engine/src/app.cpp` | Same change in its own `__vita__` block (the block it sat in was 0040's) |
-| 2026-12-08 | `0055-vita-sharp-ui-off.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: Sharper Text & Sprites (`sharp_ui`) stays off; upstream 1.1.16 turned it on for every OS, and the Vita hides the setting (upscaled menu textures cost video memory) |
+| 2026-12-08 | `0055-vita-fleet-defaults.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: two of upstream 1.1.16's new defaults left out: Sharper Text & Sprites (`sharp_ui`) stays off (the Vita hides the setting; upscaled menu textures cost video memory), and the FPS counter is off on a fresh install (user's call; still in Enhanced Settings) |
 | 2026-11-14 | 0008, 0009, 0015, 0016, 0017, 0018, 0019, 0020 | (rename) | Comments say `ghvita.log` instead of `gd01.log`; the environment variables `GD01_VITA_CULL`, `GD01_VITA_SEED` and `GD01_VITA_MERGE` are now `GHVITA_CULL`, `GHVITA_SEED` and `GHVITA_MERGE`. No change in behaviour |
 | 2026-11-11 | `0020-vita-async-song-preview.patch` (updated) | `gd-game-01/engine/src/data/iso9660.h`, `gd-game-01/engine/src/data/iso9660.cpp`, `gd-game-01/engine/src/data/vgs.cpp` | PS Vita: `RandomFile::read` uses `sceIoPread` (positional, 4 MB pieces) instead of fseek + fread: ~3x faster disc reads, safe from the preview thread without a lock |
 
@@ -128,7 +128,7 @@ platforms build exactly as upstream.
 
 - No Vulkan upscalers (FSR / DLSS), no HDR, no MIDI input, no launcher.
 - No Custom Songs (songs from other Guitar Hero / Rock Band discs) and no CHD disc images: use an .iso (gd01 1.1.16 features the Vita build leaves out).
-- Audio plays through the local (SDL) backend; Sharper Text & Sprites stays off.
+- Audio plays through the local (SDL) backend; Sharper Text & Sprites stays off; the FPS counter is off on a fresh install.
 - Enhanced Settings defaults as in patch 0001; the Enhanced Settings screen has no venue backdrop.
 - Button play on the Vita's pad instead of a guitar; touch controls off by default. Button Layout 3 (PS2) puts green and blue on the rear touchpad's halves (patch 0048).
 - Rear Touch Strum (optional, off by default): a tap on the rear touchpad strums. Otherwise the rear touchpad does nothing (patch 0036); its left and right halves can be bound on the Gamepads screen as Rear Left / Rear Right, and press only in a song (patch 0047).
