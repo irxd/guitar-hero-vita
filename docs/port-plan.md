@@ -7,7 +7,7 @@ Last updated: 2026-12-08
 | | |
 |---|---|
 | Repo | https://github.com/mbracali/prj-gd-engine |
-| Commit | `f0ff8d17` (2026-11-30, "Merge pull request #159 from mbracali/feature/20261127-additive-music-menu-wave2"); before 2026-12-08: `6e76ea60` (gd01 1.1.13); before 2026-11-14: `929477ca` |
+| Commit | `f0ff8d17912b7b5208ecf47e4a569b35aa6abcf2` (2026-11-30, "Merge pull request #159 from mbracali/feature/20261127-additive-music-menu-wave2"); before 2026-12-08: `6e76ea60` (gd01 1.1.13); before 2026-11-14: `929477ca` |
 | gd-game-01 version | 1.1.16 |
 | Upstream Vita study | `docs/spikes/study_ps_vita.md` (2026-10-28) |
 | Upstream backlog | GDALL-024 "PS Vita (gd01 only, homebrew VPK)", not started |
