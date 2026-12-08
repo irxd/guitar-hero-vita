@@ -58,8 +58,8 @@ struct SilentSource final : PcmSource {
 std::vector<SongInfo> openForeignSongs(const std::vector<std::pair<std::string, std::string>>& extra, ForeignLibrary& lib) {
     lib = {};
     if (!extra.empty())
-        SDL_Log("vita: STUB openForeignSongs: %zu shared disc(s) ignored; other games' discs are not read on the PS Vita yet",
-                extra.size());
+        SDL_Log("vita: STUB openForeignSongs: %u shared disc(s) ignored; other games' discs are not read on the PS Vita yet",
+                unsigned(extra.size()));
     const std::string root = songsRoot();
 #if defined(__vita__)
     mkdir(root.c_str(), 0777);  // shows the player where songs go (no-op when it exists)

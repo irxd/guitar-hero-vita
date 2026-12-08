@@ -4,6 +4,8 @@
 // PS Vita: Clone Hero song folders as GH1 songs. See ch_songs.h.
 #include "ch_songs.h"
 
+// Log lines use %u with unsigned(): the Vita's SDL_Log prints %zu as "zu".
+
 #include <SDL3/SDL.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -424,7 +426,7 @@ public:
         decodedFrames_ += uint64_t(frames);
         if (decodedFrames_ >= uint64_t(rate_) * 10) {
             const double audioS = double(decodedFrames_) / rate_;
-            SDL_Log("ch audio: %zu stems, decode %.1f ms per s of audio", stems_.size(), double(decodeNs_) / 1e6 / audioS);
+            SDL_Log("ch audio: %u stems, decode %.1f ms per s of audio", unsigned(stems_.size()), double(decodeNs_) / 1e6 / audioS);
             decodeNs_ = 0, decodedFrames_ = 0;
         }
     }
@@ -487,7 +489,7 @@ void scanDir(const std::string& root, const std::string& rel, const std::string&
                     other.empty() ? "" : (other[0] + ")").c_str());
             return;
         }
-        if (!other.empty()) SDL_Log("ch: %s: %zu stem(s) not in .ogg left out (e.g. %s)", dir.c_str(), other.size(), other[0].c_str());
+        if (!other.empty()) SDL_Log("ch: %s: %u stem(s) not in .ogg left out (e.g. %s)", dir.c_str(), unsigned(other.size()), other[0].c_str());
         std::string text;
         readFile(dir + byLower["song.ini"], text);
         const IniInfo ini = parseIni(text);
@@ -581,7 +583,7 @@ std::vector<SongInfo> scan(const std::string& root) {
     std::vector<SongInfo> out;
     const uint64_t t0 = SDL_GetTicksNS();
     scanDir(root, "", "Custom Songs", 0, out);
-    SDL_Log("ch: %zu Clone Hero songs in %s (%.0f ms)", out.size(), root.c_str(), double(SDL_GetTicksNS() - t0) / 1e6);
+    SDL_Log("ch: %u Clone Hero songs in %s (%.0f ms)", unsigned(out.size()), root.c_str(), double(SDL_GetTicksNS() - t0) / 1e6);
     return out;
 }
 
@@ -609,8 +611,9 @@ Song loadSong(const SongInfo& info) {
     const std::string path = lower(info.midiPath);
     const bool midi = path.size() >= 4 && path.compare(path.size() - 4, 4, ".mid") == 0;
     Song song = midi ? songFromMidi(parseMidi(Bytes(chart.begin(), chart.end())), ini) : songFromChart(chart, ini);
-    SDL_Log("ch: %s: %zu / %zu / %zu / %zu notes (easy..expert), %.0f ms", info.midiPath.c_str(), song.charts[0].gems.size(),
-            song.charts[1].gems.size(), song.charts[2].gems.size(), song.charts[3].gems.size(),
+    SDL_Log("ch: %s: %u / %u / %u / %u notes (easy..expert), %.0f ms", info.midiPath.c_str(),
+            unsigned(song.charts[0].gems.size()), unsigned(song.charts[1].gems.size()), unsigned(song.charts[2].gems.size()),
+            unsigned(song.charts[3].gems.size()),
             double(SDL_GetTicksNS() - t0) / 1e6);
     return song;
 }
