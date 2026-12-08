@@ -195,6 +195,12 @@ uint64_t SongFiles::size(const std::string& name) const {
     return stat((path_ + name).c_str(), &st) == 0 ? uint64_t(st.st_size) : 0;
 }
 
+std::string SongFiles::stamp(const std::string& name) const {
+    struct stat st {};
+    stat((package_ ? path_ : path_ + name).c_str(), &st);
+    return path_ + (package_ ? "/" : "") + name + "|" + std::to_string(size(name)) + "|" + std::to_string(int64_t(st.st_mtime));
+}
+
 std::FILE* SongFiles::openFile(const std::string& name, size_t buffer) const {
     std::FILE* f = nullptr;
     if (!package_) {

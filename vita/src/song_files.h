@@ -47,6 +47,9 @@ public:
     // `buffer`-byte stdio buffer; null when it cannot be opened.
     std::FILE* openFile(const std::string& name, size_t buffer = 64 * 1024) const;
     uint64_t size(const std::string& name) const;
+    // A file's identity for caches: its path, size and modification time
+    // (a package's: the package's time), so a changed file is a new one.
+    std::string stamp(const std::string& name) const;
 
     // song.ini's text: the folder's file, or a package's metadata as one.
     std::string iniText() const;

@@ -402,6 +402,108 @@ unsigned drTell(void* f, Int64* cursor) {
     return at >= 0;
 }
 
+// --- MP3 index cache ----------------------------------------------------------
+//
+// An MP3's length and seek table take a pass over the whole file (~0.65 s
+// for a 4-minute song on the Vita's card), and a song preview opens the song
+// each time the cursor comes to it. The result is kept per file (identified
+// by its path, size and modification time): in memory for the session, and
+// as a small file in the cache folder (ux0:data/ghvita/cache/) for the next.
+
+struct Mp3Index {
+    uint64_t total = 0;
+    std::vector<drmp3_seek_point> points;
+};
+std::string gCacheDir;  // "" : no files, memory only
+SDL_Mutex* gMp3Lock = nullptr;
+std::map<std::string, Mp3Index> gMp3Indexes;
+constexpr char kMp3IndexMagic[8] = {'G', 'H', 'V', 'M', 'P', '3', 'I', '1'};
+
+std::string mp3IndexFile(const std::string& key) {
+    uint64_t h = 1469598103934665603ull;  // FNV-1a
+    for (unsigned char c : key) h = (h ^ c) * 1099511628211ull;
+    char name[32];
+    std::snprintf(name, sizeof(name), "mp3_%016llx.idx", static_cast<unsigned long long>(h));
+    return gCacheDir + name;
+}
+
+struct Mp3Lock {
+    Mp3Lock() {
+        if (!gMp3Lock) gMp3Lock = SDL_CreateMutex();  // setCacheDir makes it before any thread
+        SDL_LockMutex(gMp3Lock);
+    }
+    ~Mp3Lock() { SDL_UnlockMutex(gMp3Lock); }
+};
+
+bool loadMp3Index(const std::string& key, Mp3Index& out) {
+    {
+        Mp3Lock lock;
+        if (auto it = gMp3Indexes.find(key); it != gMp3Indexes.end()) {
+            out = it->second;
+            return true;
+        }
+    }
+    if (gCacheDir.empty()) return false;
+    std::FILE* f = std::fopen(mp3IndexFile(key).c_str(), "rb");
+    if (!f) return false;
+    std::string data;
+    char buf[8192];
+    for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;) data.append(buf, n);
+    std::fclose(f);
+    size_t at = 0;
+    auto u = [&](int n) -> uint64_t {
+        uint64_t v = 0;
+        if (at + size_t(n) > data.size()) return at = data.size() + 1, 0;
+        for (int k = 0; k < n; ++k) v |= uint64_t(uint8_t(data[at + size_t(k)])) << (8 * k);
+        at += size_t(n);
+        return v;
+    };
+    if (data.size() < 8 || std::memcmp(data.data(), kMp3IndexMagic, 8) != 0) return false;
+    at = 8;
+    const uint64_t keyLen = u(4);
+    if (keyLen > 4096 || at + keyLen > data.size() || data.compare(at, keyLen, key) != 0) return false;  // another file's
+    at += keyLen;
+    Mp3Index idx;
+    idx.total = u(8);
+    const uint64_t count = u(4);
+    if (count > 100000) return false;
+    idx.points.resize(size_t(count));
+    for (drmp3_seek_point& p : idx.points) {
+        p.seekPosInBytes = u(8), p.pcmFrameIndex = u(8);
+        p.mp3FramesToDiscard = drmp3_uint16(u(2)), p.pcmFramesToDiscard = drmp3_uint16(u(2));
+    }
+    if (at > data.size()) return false;
+    Mp3Lock lock;
+    gMp3Indexes[key] = idx;
+    out = std::move(idx);
+    return true;
+}
+
+void saveMp3Index(const std::string& key, const Mp3Index& idx) {
+    {
+        Mp3Lock lock;
+        if (gMp3Indexes.size() >= 64) gMp3Indexes.clear();
+        gMp3Indexes[key] = idx;
+    }
+    if (gCacheDir.empty()) return;
+    std::string data(kMp3IndexMagic, 8);
+    auto u = [&](uint64_t v, int n) {
+        for (int k = 0; k < n; ++k) data += char((v >> (8 * k)) & 0xFF);
+    };
+    u(key.size(), 4), data += key, u(idx.total, 8), u(idx.points.size(), 4);
+    for (const drmp3_seek_point& p : idx.points) u(p.seekPosInBytes, 8), u(p.pcmFrameIndex, 8), u(p.mp3FramesToDiscard, 2), u(p.pcmFramesToDiscard, 2);
+    const std::string path = mp3IndexFile(key), tmp = path + ".tmp";
+    std::FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (std::fclose(f) == 0 && ok) {
+        std::remove(path.c_str());  // the Vita's rename does not replace
+        std::rename(tmp.c_str(), path.c_str());
+    } else {
+        std::remove(tmp.c_str());
+    }
+}
+
 bool endsWith(const std::string& s, const char* ext) {
     const size_t n = std::strlen(ext);
     return s.size() >= n && s.compare(s.size() - n, n, ext) == 0;
@@ -480,6 +582,7 @@ private:
         std::unique_ptr<drwav> wav;
         std::vector<drmp3_seek_point> seekPoints;  // bound to mp3
         std::FILE* file = nullptr;                 // mp3 / wav's (the others own theirs)
+        bool indexCached = false;                  // mp3: its index came from the cache
         int channels = 0;
         uint64_t length = 0;
         bool open() const { return vorbis || opus || mp3 || wav; }
@@ -522,14 +625,23 @@ private:
             // One pass over the frame headers gives the length and a seek
             // table (a point a second, up to 20 minutes): seeking (previews,
             // restarts) then decodes from the nearest point, not from the start.
-            s.seekPoints.resize(1200);
-            drmp3_uint64 total = 0;
-            const drmp3_uint32 points =
-                ghvita_drmp3_scan(s.mp3.get(), drmp3_uint64(std::max(1, rate)), s.seekPoints.data(), drmp3_uint32(s.seekPoints.size()), &total);
-            s.seekPoints.resize(points);
-            s.length = total;
-            if (points) drmp3_bind_seek_table(s.mp3.get(), points, s.seekPoints.data());
+            // Kept per file (see Mp3Index), so the pass is made once.
+            const std::string key = files.stamp(s.name);
+            Mp3Index idx;
+            const bool cached = loadMp3Index(key, idx);
+            if (!cached) {
+                idx.points.resize(1200);
+                drmp3_uint64 total = 0;
+                idx.points.resize(ghvita_drmp3_scan(s.mp3.get(), drmp3_uint64(std::max(1, rate)), idx.points.data(),
+                                                    drmp3_uint32(idx.points.size()), &total));
+                idx.total = total;
+                saveMp3Index(key, idx);
+            }
+            s.seekPoints = std::move(idx.points);
+            s.length = idx.total;
+            if (!s.seekPoints.empty()) drmp3_bind_seek_table(s.mp3.get(), drmp3_uint32(s.seekPoints.size()), s.seekPoints.data());
             drmp3_seek_to_pcm_frame(s.mp3.get(), 0);
+            s.indexCached = cached;
         } else if (endsWith(name, ".wav")) {
             s.file = f;
             s.wav = std::make_unique<drwav>();
@@ -554,8 +666,9 @@ private:
             s.length = stb_vorbis_stream_length_in_samples(s.vorbis);
         }
         if (s.mp3)
-            SDL_Log("ch: %s: MP3 %d Hz, %.0f s, %u seek points, opened in %.0f ms", what.c_str(), rate, double(s.length) / std::max(1, rate),
-                    unsigned(s.seekPoints.size()), double(SDL_GetTicksNS() - t0) / 1e6);
+            SDL_Log("ch: %s: MP3 %d Hz, %.0f s, %u seek points (%s), opened in %.0f ms", what.c_str(), rate,
+                    double(s.length) / std::max(1, rate), unsigned(s.seekPoints.size()), s.indexCached ? "cached" : "scanned",
+                    double(SDL_GetTicksNS() - t0) / 1e6);
         if (rate_ == 0) rate_ = rate;
         if (rate != rate_) {
             SDL_Log("ch: %s: %d Hz, the song is %d Hz; silent", what.c_str(), rate, rate_);
@@ -745,6 +858,11 @@ IniInfo parseIni(const std::string& text) {
         else if (key == "diff_guitar") ini.diffGuitar = toInt(value, -2);
     }
     return ini;
+}
+
+void setCacheDir(const std::string& dir) {
+    if (!gMp3Lock) gMp3Lock = SDL_CreateMutex();
+    gCacheDir = dir.empty() || dir.back() == '/' ? dir : dir + "/";
 }
 
 const std::vector<std::string>& stemNames() {

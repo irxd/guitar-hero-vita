@@ -48,6 +48,11 @@ struct IniInfo {
 };
 IniInfo parseIni(const std::string& text);
 
+// The folder for files the reader keeps between sessions (MP3 seek tables),
+// made by the caller; "" (the default) keeps them in memory only. Set it
+// before scanning, from one thread.
+void setCacheDir(const std::string& dir);
+
 // The stems a song folder may hold, as file base names (Clone Hero's names).
 // The guitar stem is first: its two channels are the ones muted on a miss.
 const std::vector<std::string>& stemNames();

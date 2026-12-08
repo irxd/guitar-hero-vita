@@ -63,6 +63,8 @@ std::vector<SongInfo> openForeignSongs(const std::vector<std::pair<std::string, 
     const std::string root = songsRoot();
 #if defined(__vita__)
     mkdir(root.c_str(), 0777);  // shows the player where songs go (no-op when it exists)
+    mkdir("ux0:data/ghvita/cache", 0777);
+    ch::setCacheDir("ux0:data/ghvita/cache/");  // MP3 seek tables (a few KB a song)
 #endif
     std::vector<SongInfo> songs = ch::scan(root);
     // App sets a venue, guitarist and band for foreign songs only when the

@@ -321,6 +321,16 @@ void realSong(const std::string& root, const std::string& folder) {
         for (int i = settle; i < win; ++i) diff = std::max(diff, std::fabs(a[c][size_t(i)] - b[c][size_t(i)]));
     std::printf("     seek to %.2f s vs decoding up to it: largest difference %.5f\n", double(at) / rate, double(diff));
     check(diff < 0.05f, ("real: " + s.name + " seeks to the right sample (Opus: not bit-exact after a seek)").c_str());
+    // Opened again (an MP3: its index from the cache): the same length and the same samples after the seek.
+    auto again = ch::openAudio(s);
+    std::vector<std::vector<float>> c = a;
+    std::vector<float*> pc;
+    for (auto& v : c) pc.push_back(v.data());
+    again->seek(at);
+    again->decode(pc.data(), win);
+    bool same = again->lengthFrames() == audio->lengthFrames();
+    for (size_t k = 0; k < a.size(); ++k) same = same && c[k] == a[k];
+    check(same, ("real: " + s.name + " opened again: same length and samples").c_str());
 }
 
 }  // namespace
@@ -329,8 +339,11 @@ int main(int argc, char** argv) {
     chartCheck();
     midiCheck();
     iniCheck();
-    scanCheck(argc > 1 ? argv[1] : "/tmp/ch_songs_check");
-    for (int i = 2; i < argc; ++i) realSong(argv[1], argv[i]);
+    const std::string root = argc > 1 ? argv[1] : "/tmp/ch_songs_check";
+    scanCheck(root);
+    mkdir((root + "/cache").c_str(), 0777);
+    ch::setCacheDir(root + "/cache/");
+    for (int i = 2; i < argc; ++i) realSong(root, argv[i]);
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "all passed", failures);
     return failures ? 1 : 0;
 }
