@@ -1,16 +1,36 @@
 diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
-index 1cc061d..27980f4 100644
+index 1cc061d..09ba1a4 100644
 --- a/gd-game-01/engine/src/ui/ui_system.cpp
 +++ b/gd-game-01/engine/src/ui/ui_system.cpp
 @@ -2,6 +2,7 @@
  // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
  // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
  // Modified by irxd on 2026-11-20: PS Vita: components a script disabled are enabled again when their screen is entered (store greyed out after an Easy career).
-+// Modified by irxd on 2026-12-08: PS Vita: after a Custom Songs song (song end, pause menu) the game returns to Custom Songs, not the Quick Play list.
++// Modified by irxd on 2026-12-08: PS Vita: after a Custom Songs song (song end, pause menu) the game returns to Custom Songs, not the Quick Play list; back on that list, its own song is chosen again.
  #include "ui/ui_system.h"
  #include "ui/pc_strings.h"
  #include "ui/gamepad_panel.h"
-@@ -2332,6 +2333,11 @@ void UiSystem::enterScreen(ScreenObj* next) {
+@@ -1220,6 +1221,9 @@ public:
+         // Additive songs (GDALL-042): choose a song by its engine index directly
+         // (a foreign song is not a row of the quickplay provider).
+         if (msg == "set_engine_song" && !a.empty()) {
++#if defined(__vita__)
++            if (const SongInfo* s = song(); !s || !s->foreign()) listIndex = songIndex;  // the Quick Play row, chosen again on the way back
++#endif
+             engineSongId = a[0].integerValue();
+             songIndex = 0;
+             return r = Value::integer(0), true;
+@@ -1342,6 +1346,9 @@ public:
+     UiSystem& ui_;
+     int difficulty = 1, songIndex = 0;
+     int engineSongId = -1;  // index into the engine's song list
++#if defined(__vita__)
++    int listIndex = 0;  // the Quick Play list's row before a Custom Songs song was chosen
++#endif
+     bool quickplay = true, restartPending = false;
+     bool skipIntro = false, startPaused = false, timePaused = false;
+     bool multiplayer = false;  // GameConfig+0x8c
+@@ -2332,6 +2339,11 @@ void UiSystem::enterScreen(ScreenObj* next) {
      bool h;
      send(next, "enter", {}, h);
      if (!going_back && prev && prev->flag("allow_back", true)) next->back_ = prev;
@@ -22,7 +42,7 @@ index 1cc061d..27980f4 100644
      // The game screen starts the song when it comes up from outside the game
      // (loading), or after `game restart`; resuming from pause continues it.
      auto* g = static_cast<GameObj*>(interp_.findObject("game"));
-@@ -2380,6 +2386,23 @@ bool UiSystem::inGame() const {
+@@ -2380,6 +2392,34 @@ bool UiSystem::inGame() const {
  
  void UiSystem::gotoScreen(const std::string& name) {
      if (SDL_getenv("GD01_UILOG")) SDL_Log("ui: goto_screen %s", name.c_str());  // development aid
@@ -34,6 +54,17 @@ index 1cc061d..27980f4 100644
 +    static bool fromCustomSongs = false;
 +    if (current_ && current_->name() == "custom_songs") fromCustomSongs = name == "qp_diff";
 +    if (name == "main") fromCustomSongs = false;
++    // Custom Songs back to the list: the list's own row is the chosen song
++    // again (its cursor and preview follow it), not the last Custom Song.
++    if (name == "qp_selsong" && current_ && current_->name() == "custom_songs") {
++        auto* g = static_cast<GameObj*>(interp_.findObject("game"));
++        auto* provider = static_cast<ProviderObj*>(interp_.findObject("song_provider"));
++        const auto& songs = hooks_.songs();
++        if (g && provider && g->engineSongId >= 0 && size_t(g->engineSongId) < songs.size() && songs[size_t(g->engineSongId)].foreign()) {
++            g->songIndex = std::clamp(g->listIndex, 0, std::max(0, provider->songCount() - 1));
++            g->engineSongId = provider->engineSong(g->songIndex);
++        }
++    }
 +    if (fromCustomSongs && name == "qp_selsong" && current_ && current_->name() != "custom_songs" && screen("custom_songs")) {
 +        const auto* g = static_cast<GameObj*>(interp_.findObject("game"));
 +        const auto& songs = hooks_.songs();
