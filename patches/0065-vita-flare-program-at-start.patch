@@ -1,0 +1,82 @@
+diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/render/renderer.h
+--- a/gd-game-01/engine/src/render/renderer.h
++++ b/gd-game-01/engine/src/render/renderer.h
+@@ -7,6 +7,7 @@
+ // Modified by irxd on 2026-11-24: PS Vita: the lens flare occlusion queries freed with their venue, and a query id of 0 never used (issue #6 crash).
+ // Modified by irxd on 2026-11-24: PS Vita: the crowd impostor render targets freed with their venue (Renderer::deleteRenderTarget).
+ // Modified by irxd on 2026-12-08: PS Vita: textures made by the Vita layer (a song video's pictures) drawn by handle.
++// Modified by irxd on 2026-12-08: PS Vita: the lens flare depth test program compiled at start (a 460 ms stall at the first flare).
+ #pragma once
+ 
+ #include <SDL3/SDL.h>
+@@ -328,6 +329,7 @@
+     std::string hdrLogged_;
+     unsigned hdrProgram_ = 0;
+     unsigned pointProgram_ = 0;  // testDepthsAsync
++    bool pointProgramReady();    // pointProgram_ compiled and linked (made on first use)
+     void updateHdr();
+     void outputHdr(int ww, int wh);
+     void frameSize(int& w, int& h) const;  // the drawn frame's pixels (window or internal)
+diff --git a/gd-game-01/engine/src/render/renderer.cpp b/gd-game-01/engine/src/render/renderer.cpp
+--- a/gd-game-01/engine/src/render/renderer.cpp
++++ b/gd-game-01/engine/src/render/renderer.cpp
+@@ -8,6 +8,7 @@
+ // Modified by irxd on 2026-11-17: PS Vita: scene program variants for plain textured and untextured draws.
+ // Modified by irxd on 2026-11-24: PS Vita: the lens flare occlusion queries freed with their venue, and a query id of 0 never used (issue #6 crash).
+ // Modified by irxd on 2026-11-24: PS Vita: the crowd impostor render targets freed with their venue (Renderer::deleteRenderTarget).
++// Modified by irxd on 2026-12-08: PS Vita: the lens flare depth test program compiled at start (a 460 ms stall at the first flare).
+ #include "render/renderer.h"
+ #if defined(__vita__)
+ #include "vita_display.h"  // the Vita port's vita/src: vblank interval
+@@ -316,6 +317,10 @@
+     uLightColor_ = gl::glGetUniformLocation(program_, "uLightColor");
+ #if defined(__vita__)
+     initVitaPrograms();
++    // PS Vita: compiled now, not at the first lens flare: shader compiles
++    // take ~450 ms there (libshacccg), a frozen frame mid-song (Killer Queen,
++    // hardware, 2026-12-08).
++    pointProgramReady();
+ #endif
+ 
+     gl::glGenVertexArrays(1, &vao_);
+@@ -948,23 +953,27 @@
+ }
+ }  // namespace
+ 
++bool Renderer::pointProgramReady() {
++    if (pointProgram_) return true;
++    std::string error;
++    unsigned vs = compile(GL_VERTEX_SHADER, kPointVertex, error);
++    unsigned fs = vs ? compile(GL_FRAGMENT_SHADER, kPointFragment, error) : 0;
++    if (!fs) {
++        SDL_Log("depth test program: %s", error.c_str());
++        return false;
++    }
++    pointProgram_ = gl::glCreateProgram();
++    gl::glAttachShader(pointProgram_, vs);
++    gl::glAttachShader(pointProgram_, fs);
++    gl::glLinkProgram(pointProgram_);
++    return true;
++}
++
+ void Renderer::testDepthsAsync(std::vector<unsigned>& queries, const std::vector<std::array<float, 3>>& points) {
+     if (core_) return;  // OpenGL ES only (gl::isEs); the core path reads depth through readDepthsAsync
+     const QueryFns& q = queryFns();
+     if (points.empty() || !q.gen || !q.begin || !q.end || !q.get) return;
+-    if (!pointProgram_) {
+-        std::string error;
+-        unsigned vs = compile(GL_VERTEX_SHADER, kPointVertex, error);
+-        unsigned fs = vs ? compile(GL_FRAGMENT_SHADER, kPointFragment, error) : 0;
+-        if (!fs) {
+-            SDL_Log("depth test program: %s", error.c_str());
+-            return;
+-        }
+-        pointProgram_ = gl::glCreateProgram();
+-        gl::glAttachShader(pointProgram_, vs);
+-        gl::glAttachShader(pointProgram_, fs);
+-        gl::glLinkProgram(pointProgram_);
+-    }
++    if (!pointProgramReady()) return;
+     if (queries.size() < points.size()) {
+         size_t have = queries.size();
+         queries.resize(points.size());
