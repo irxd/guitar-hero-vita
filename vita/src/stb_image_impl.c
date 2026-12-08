@@ -8,4 +8,7 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#define STBI_NEON  // NEON JPEG IDCT and colour conversion (stb_image only uses it when asked)
+#endif
 #include "stb_image.h"

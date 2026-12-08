@@ -293,7 +293,9 @@ std::unique_ptr<SongVideo> SongVideo::openImage(const ch::SongFiles& files, cons
         SDL_Log("song image: %s: not a PNG / JPEG the port reads (%dx%d; at most %d pixels)", what.c_str(), w, h, kImageMaxPixels);
         return nullptr;
     }
+    const uint64_t tRead = sceKernelGetProcessTimeWide();
     stbi_uc* src = stbi_load_from_memory(bytes, int(data.size()), &w, &h, &comp, 3);
+    const uint64_t tDecode = sceKernelGetProcessTimeWide();
     std::string().swap(data);
     if (!src) {
         SDL_Log("song image: %s: %s", what.c_str(), stbi_failure_reason());
@@ -305,21 +307,38 @@ std::unique_ptr<SongVideo> SongVideo::openImage(const ch::SongFiles& files, cons
     const int cx = (w - cw) / 2, cy = (h - ch) / 2;
     const int ow = std::min(cw, kImageW), oh = std::min(ch, kImageH);
     std::vector<uint8_t> out(size_t(ow) * size_t(oh) * 4);
+    // Each output column's and row's source range, once: 64-bit divides are
+    // library calls on the A9, and per pixel they took 0.6 s at 1080p (now
+    // ~0.2 s to scale, ~0.5 s to decode such a JPEG; a song with an image
+    // loads no venue, which takes longer). Averages by a reciprocal.
+    std::vector<int> xs(size_t(ow) + 1), ys(size_t(oh) + 1);
+    for (int x = 0; x <= ow; ++x) xs[size_t(x)] = cx + int(int64_t(x) * cw / ow);
+    for (int y = 0; y <= oh; ++y) ys[size_t(y)] = cy + int(int64_t(y) * ch / oh);
+    uint32_t recip[256];  // 65536 / n, rounded; a box holds at most ~6 x 8 source pixels
+    for (uint32_t n = 1; n < 256; ++n) recip[n] = (65536u + n / 2) / n;
+    // Source rows are read in order, each summed into a row of totals.
+    std::vector<uint32_t> acc(size_t(ow) * 3);
     for (int y = 0; y < oh; ++y) {
-        const int y0 = cy + int(int64_t(y) * ch / oh), y1 = std::max(y0 + 1, cy + int(int64_t(y + 1) * ch / oh));
-        for (int x = 0; x < ow; ++x) {
-            const int x0 = cx + int(int64_t(x) * cw / ow), x1 = std::max(x0 + 1, cx + int(int64_t(x + 1) * cw / ow));
-            unsigned sum[3] = {};
-            for (int sy = y0; sy < y1; ++sy) {
-                const stbi_uc* p = src + (size_t(sy) * size_t(w) + size_t(x0)) * 3;
-                for (int sx = x0; sx < x1; ++sx, p += 3) sum[0] += p[0], sum[1] += p[1], sum[2] += p[2];
+        const int y0 = ys[size_t(y)], y1 = std::max(y0 + 1, ys[size_t(y) + 1]);
+        std::fill(acc.begin(), acc.end(), 0u);
+        for (int sy = y0; sy < y1; ++sy) {
+            const stbi_uc* p = src + (size_t(sy) * size_t(w) + size_t(xs[0])) * 3;
+            uint32_t* a = acc.data();
+            for (int x = 0; x < ow; ++x, a += 3) {
+                const int n = std::max(1, xs[size_t(x) + 1] - xs[size_t(x)]);
+                for (int k = 0; k < n; ++k, p += 3) a[0] += p[0], a[1] += p[1], a[2] += p[2];
             }
-            const unsigned n = unsigned((y1 - y0) * (x1 - x0));
-            uint8_t* o = &out[(size_t(y) * size_t(ow) + size_t(x)) * 4];
-            o[0] = uint8_t(sum[0] / n), o[1] = uint8_t(sum[1] / n), o[2] = uint8_t(sum[2] / n), o[3] = 255;
+        }
+        const uint32_t* a = acc.data();
+        uint8_t* o = &out[size_t(y) * size_t(ow) * 4];
+        for (int x = 0; x < ow; ++x, a += 3, o += 4) {
+            const uint32_t r = recip[std::min((y1 - y0) * std::max(1, xs[size_t(x) + 1] - xs[size_t(x)]), 255)];
+            o[0] = uint8_t(std::min(255u, (a[0] * r + 32768) >> 16)), o[1] = uint8_t(std::min(255u, (a[1] * r + 32768) >> 16));
+            o[2] = uint8_t(std::min(255u, (a[2] * r + 32768) >> 16)), o[3] = 255;
         }
     }
     stbi_image_free(src);
+    const uint64_t tScale = sceKernelGetProcessTimeWide();
     std::unique_ptr<SongVideo> v(new SongVideo());
     v->width_ = ow, v->height_ = oh;
     {
@@ -334,8 +353,10 @@ std::unique_ptr<SongVideo> SongVideo::openImage(const ch::SongFiles& files, cons
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
         glBindTexture(GL_TEXTURE_2D, 0);
     }
-    SDL_Log("song image: %s: %dx%d shown as %dx%d; opened in %.0f ms", what.c_str(), w, h, ow, oh,
-            double(sceKernelGetProcessTimeWide() - t0) / 1000.0);
+    const uint64_t t1 = sceKernelGetProcessTimeWide();
+    SDL_Log("song image: %s: %dx%d shown as %dx%d; opened in %.0f ms (read %.0f, decode %.0f, scale %.0f, upload %.0f)", what.c_str(), w,
+            h, ow, oh, double(t1 - t0) / 1000.0, double(tRead - t0) / 1000.0, double(tDecode - tRead) / 1000.0,
+            double(tScale - tDecode) / 1000.0, double(t1 - tScale) / 1000.0);
     return v;
 }
 
