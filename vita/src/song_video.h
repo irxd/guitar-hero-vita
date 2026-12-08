@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 //
-// PS Vita: a Clone Hero song's background video (issue #5 follow-up).
+// PS Vita: a Clone Hero song's background video or image (issue #5 follow-up).
 //
 // A song folder may hold `video_vita.mp4`: H.264 (Baseline / Main, no B
 // frames needed but tolerated), at most 960 x 544, made from the song's own
@@ -19,20 +19,31 @@
 //
 // The game thread decodes; the GL thread draws a picture up to two frames
 // later, so a shown picture's buffer is not written again for 4 frames.
+//
+// A song without a video it can play shows its background.png / .jpg /
+// .jpeg instead (as Clone Hero does): a still picture, cropped to 16:9 and
+// scaled to at most 960 x 540, through the same calls (one texture, frame()
+// always 0). Songs in a .sng get their image; their video only once the
+// formatter has unpacked them into a folder.
 #pragma once
 
 #include <memory>
 #include <string>
 #include <vector>
 
+namespace ch {
+class SongFiles;
+}
+
 namespace vita {
 
 class SongVideo {
 public:
-    // The video of the Clone Hero song in `folder` (ends with '/'; its
-    // song.ini gives video_start_time), or null when it has none or it
-    // cannot be played (logged).
-    static std::unique_ptr<SongVideo> open(const std::string& folder);
+    // The video, else the background image, of the Clone Hero song at
+    // `songPath` (a folder ending with '/', or a .sng; its song.ini gives
+    // video_start_time), or null when it has neither or they cannot be shown
+    // (logged).
+    static std::unique_ptr<SongVideo> open(const std::string& songPath);
     ~SongVideo();
     SongVideo(const SongVideo&) = delete;
     SongVideo& operator=(const SongVideo&) = delete;
@@ -52,6 +63,7 @@ public:
 
 private:
     SongVideo() = default;
+    static std::unique_ptr<SongVideo> openImage(const ch::SongFiles& files, const std::string& name);
     std::unique_ptr<Impl> impl_;
     std::vector<unsigned> textures_;
     int width_ = 0, height_ = 0;

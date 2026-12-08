@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 //
-// PS Vita: a Clone Hero song's background video. See song_video.h.
+// PS Vita: a Clone Hero song's background video or image. See song_video.h.
 #include "song_video.h"
 
 #include <SDL3/SDL.h>
 #include <psp2/io/fcntl.h>
-#include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/sysmodule.h>
 #include <psp2/videodec.h>
@@ -14,12 +13,15 @@
 #include <vitaGL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 
 #include "ch_songs.h"
 #include "gl_thread.h"
 #include "minimp4.h"
+#include "song_files.h"
+#include "stb_image.h"
 
 // In libSceVideodec_stub, not in its header.
 extern "C" int sceAvcdecDecodeFlush(SceAvcdecCtrl* decoder);
@@ -40,6 +42,8 @@ constexpr int kScratch = kShown;               // the extra buffer for decoded, 
 constexpr int kMaxDecodesPerFrame = 6;         // catching up; more and the frame stalls
 constexpr int kSeekAhead = 45;                 // pictures behind before jumping to a key frame
 constexpr uint8_t kStartCode[4] = {0, 0, 0, 1};
+constexpr int kImageW = 960, kImageH = 540;    // a background image at most (16:9, the screen)
+constexpr int kImageMaxPixels = 4096 * 4096;   // larger source images are not opened
 
 struct Sample {
     uint64_t offset;
@@ -271,32 +275,104 @@ struct SongVideo::Impl {
     }
 };
 
-std::unique_ptr<SongVideo> SongVideo::open(const std::string& folder) {
-    const std::string path = folder + "video_vita.mp4";
-    double startMs = 0;
-    if (SceUID f = sceIoOpen((folder + "song.ini").c_str(), SCE_O_RDONLY, 0); f >= 0) {
-        std::string text(size_t(std::max<int64_t>(0, std::min<int64_t>(sceIoLseek(f, 0, SCE_SEEK_END), 1 << 20))), ' ');
-        const int got = sceIoPread(f, text.data(), text.size(), 0);
-        sceIoClose(f);
-        text.resize(size_t(std::max(got, 0)));
-        startMs = ch::parseIni(text).videoStartMs;
+// A background image (PNG / JPEG) as one RGBA texture: cropped to 16:9
+// (as Clone Hero fills the screen with it) and scaled down to at most
+// kImageW x kImageH by averaging, so the draw fits it to the screen exactly.
+std::unique_ptr<SongVideo> SongVideo::openImage(const ch::SongFiles& files, const std::string& name) {
+    const std::string what = files.path() + (files.package() ? "/" : "") + name;
+    const uint64_t t0 = sceKernelGetProcessTimeWide();
+    std::string data;
+    if (!files.read(name, data, 32u << 20)) {
+        SDL_Log("song image: %s: cannot read (or over 32 MB)", what.c_str());
+        return nullptr;
     }
+    int w = 0, h = 0, comp = 0;
+    const auto* bytes = reinterpret_cast<const stbi_uc*>(data.data());
+    if (!stbi_info_from_memory(bytes, int(data.size()), &w, &h, &comp) || w < 16 || h < 16 ||
+        int64_t(w) * h > kImageMaxPixels) {
+        SDL_Log("song image: %s: not a PNG / JPEG the port reads (%dx%d; at most %d pixels)", what.c_str(), w, h, kImageMaxPixels);
+        return nullptr;
+    }
+    stbi_uc* src = stbi_load_from_memory(bytes, int(data.size()), &w, &h, &comp, 3);
+    std::string().swap(data);
+    if (!src) {
+        SDL_Log("song image: %s: %s", what.c_str(), stbi_failure_reason());
+        return nullptr;
+    }
+    // The 16:9 part in the middle.
+    int cw = w, ch = int(int64_t(w) * 9 / 16);
+    if (ch > h) ch = h, cw = int(int64_t(h) * 16 / 9);
+    const int cx = (w - cw) / 2, cy = (h - ch) / 2;
+    const int ow = std::min(cw, kImageW), oh = std::min(ch, kImageH);
+    std::vector<uint8_t> out(size_t(ow) * size_t(oh) * 4);
+    for (int y = 0; y < oh; ++y) {
+        const int y0 = cy + int(int64_t(y) * ch / oh), y1 = std::max(y0 + 1, cy + int(int64_t(y + 1) * ch / oh));
+        for (int x = 0; x < ow; ++x) {
+            const int x0 = cx + int(int64_t(x) * cw / ow), x1 = std::max(x0 + 1, cx + int(int64_t(x + 1) * cw / ow));
+            unsigned sum[3] = {};
+            for (int sy = y0; sy < y1; ++sy) {
+                const stbi_uc* p = src + (size_t(sy) * size_t(w) + size_t(x0)) * 3;
+                for (int sx = x0; sx < x1; ++sx, p += 3) sum[0] += p[0], sum[1] += p[1], sum[2] += p[2];
+            }
+            const unsigned n = unsigned((y1 - y0) * (x1 - x0));
+            uint8_t* o = &out[(size_t(y) * size_t(ow) + size_t(x)) * 4];
+            o[0] = uint8_t(sum[0] / n), o[1] = uint8_t(sum[1] / n), o[2] = uint8_t(sum[2] / n), o[3] = 255;
+        }
+    }
+    stbi_image_free(src);
+    std::unique_ptr<SongVideo> v(new SongVideo());
+    v->width_ = ow, v->height_ = oh;
+    {
+        glthread::Direct direct;
+        v->textures_.resize(1);
+        glGenTextures(1, v->textures_.data());
+        glBindTexture(GL_TEXTURE_2D, v->textures_[0]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    SDL_Log("song image: %s: %dx%d shown as %dx%d; opened in %.0f ms", what.c_str(), w, h, ow, oh,
+            double(sceKernelGetProcessTimeWide() - t0) / 1000.0);
+    return v;
+}
+
+std::unique_ptr<SongVideo> SongVideo::open(const std::string& songPath) {
+    const std::unique_ptr<ch::SongFiles> files = ch::SongFiles::open(songPath);
+    if (!files) return nullptr;
+    const double startMs = ch::parseIni(files->iniText()).videoStartMs;
+    // An original video the Vita cannot play: say so (the formatter converts it).
+    auto original = [&]() -> std::string {
+        for (const std::string& n : files->names()) {
+            std::string l = n;
+            for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
+            if (l != "video_vita.mp4" && (l.rfind("video.", 0) == 0 || l.rfind("bg.", 0) == 0)) return n;
+        }
+        return "";
+    };
+    auto image = [&]() -> std::unique_ptr<SongVideo> {
+        for (const char* name : {"background.png", "background.jpg", "background.jpeg"})
+            if (const std::string n = files->find(name); !n.empty()) return openImage(*files, n);
+        return nullptr;
+    };
+    const std::string converted = files->find("video_vita.mp4");
+    if (converted.empty() || files->package()) {
+        if (!converted.empty())
+            SDL_Log("song video: %s: a video inside a .sng is not played: let the formatter unpack the song", songPath.c_str());
+        else if (const std::string o = original(); !o.empty())
+            SDL_Log("song video: %s%s%s is not played: convert it to video_vita.mp4 with the formatter", songPath.c_str(),
+                    files->package() ? "/" : "", o.c_str());
+        return image();
+    }
+    const std::string path = songPath + converted;
     const uint64_t t0 = sceKernelGetProcessTimeWide();
     auto impl = std::make_unique<Impl>();
     impl->path = path;
     impl->startMs = startMs;
     impl->file = sceIoOpen(path.c_str(), SCE_O_RDONLY, 0);
-    if (impl->file < 0) {
-        // No converted video: say so when the song has an original one (the formatter makes it).
-        for (const char* name : {"video.webm", "video.mp4", "video.avi", "video.mkv", "bg.mp4", "bg.webm"}) {
-            SceIoStat st;
-            if (sceIoGetstat((folder + name).c_str(), &st) >= 0) {
-                SDL_Log("song video: %s%s is not played: convert it to video_vita.mp4 with the formatter", folder.c_str(), name);
-                break;
-            }
-        }
-        return nullptr;
-    }
+    if (impl->file < 0) return image();
     impl->fileSize = sceIoLseek(impl->file, 0, SCE_SEEK_END);
     if (impl->fileSize <= 0 || !MP4D_open(&impl->mp4, &Impl::read, impl.get(), impl->fileSize)) {
         SDL_Log("song video: %s: not an MP4 file", path.c_str());
@@ -356,6 +432,10 @@ SongVideo::~SongVideo() {
 }
 
 int SongVideo::frame(double songMs, float& u1, float& v1) {
+    if (!impl_) {  // a background image: one picture, all of its texture
+        u1 = v1 = 1.0f;
+        return textures_.empty() ? -1 : 0;
+    }
     Impl& m = *impl_;
     u1 = float(m.width) / float(m.pitch), v1 = float(m.height) / float(m.padH);
     const double vt = songMs + m.startMs;

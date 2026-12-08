@@ -80,8 +80,10 @@ list(TRANSFORM GD01_SOURCES PREPEND "${GD01_SRC}/")
 add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp src/glsl_es100.cpp src/texture_palette.cpp src/movie_worker.cpp src/preview_loader.cpp src/mpeg2_neon.cpp
   # Custom Songs (gd01 1.1.16): Clone Hero song folders on the Vita, in place of
   # game/foreign_songs.cpp (other games' discs, gd-engine-core readers).
-  src/foreign_songs_vita.cpp src/ch_songs.cpp
-  # Their background videos (video_vita.mp4), on the hardware H.264 decoder.
+  # (folders or .sng packages, src/song_files.cpp).
+  src/foreign_songs_vita.cpp src/ch_songs.cpp src/song_files.cpp
+  # Their background videos (video_vita.mp4), on the hardware H.264 decoder,
+  # or background images.
   src/song_video.cpp
   # Stub for a gd01 1.1.16 feature the Vita build leaves out (logged when
   # reached): CHD images (gd-engine-core platform + libchdr).
@@ -103,6 +105,18 @@ add_library(ghvita_minimp4 STATIC src/minimp4_impl.c)
 target_include_directories(ghvita_minimp4 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/minimp4)
 target_compile_options(ghvita_minimp4 PRIVATE -w -O2)
 target_link_libraries(ghvita PRIVATE ghvita_minimp4)
+# dr_mp3 / dr_wav (public domain or MIT-0; vita/third_party/dr_libs) decode
+# MP3 / WAV stems, compiled on their own like stb_vorbis.
+add_library(ghvita_dr_libs STATIC src/dr_libs_impl.c)
+target_include_directories(ghvita_dr_libs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dr_libs)
+target_compile_options(ghvita_dr_libs PRIVATE -w -O2)
+target_link_libraries(ghvita PRIVATE ghvita_dr_libs)
+# stb_image (public domain / MIT; upstream's copy), PNG and JPEG, for the
+# songs' background images.
+add_library(ghvita_stb_image STATIC src/stb_image_impl.c)
+target_include_directories(ghvita_stb_image PUBLIC ${GDCORE}/third_party/stb)
+target_compile_options(ghvita_stb_image PRIVATE -w -O2)
+target_link_libraries(ghvita PRIVATE ghvita_stb_image)
 # SDL calls the Vita layer (src/vita_platform.cpp) takes over, so the
 # upstream sources stay unmodified.
 foreach(sym SDL_CreateWindow SDL_GL_CreateContext SDL_GL_DestroyContext SDL_GL_MakeCurrent

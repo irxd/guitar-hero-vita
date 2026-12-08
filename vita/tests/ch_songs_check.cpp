@@ -3,8 +3,9 @@
 //
 // Desktop check of the Clone Hero song reader (vita/src/ch_songs.cpp):
 // .chart and notes.mid parsing into GH1 charts (HOPO rules, forced / tap /
-// open notes, Star Power, sustains, the end), song.ini, and the folder scan
-// (packs, labels, stem layout). Run by tools/ch-songs-check.sh.
+// open notes, Star Power, sustains, the end), song.ini, the folder scan
+// (packs, labels, stem layout), .sng packages and WAV stems. Run by
+// tools/ch-songs-check.sh.
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,6 +18,7 @@
 #include <string>
 
 #include "ch_songs.h"
+#include "song_files.h"
 
 namespace {
 
@@ -32,6 +34,58 @@ void writeFile(const std::string& path, const std::string& text) {
     if (!f) std::abort();
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
+}
+
+// A 16-bit PCM WAV: `seconds` of a 440 Hz tone (left) and silence (right).
+std::string wavFile(int rate, double seconds) {
+    const uint32_t frames = uint32_t(rate * seconds), bytes = frames * 4;
+    std::string w;
+    auto u32 = [&](uint32_t v) { for (int k = 0; k < 4; ++k) w += char((v >> (8 * k)) & 0xFF); };
+    auto u16 = [&](uint32_t v) { w += char(v & 0xFF), w += char((v >> 8) & 0xFF); };
+    w += "RIFF", u32(36 + bytes), w += "WAVEfmt ", u32(16), u16(1), u16(2), u32(uint32_t(rate)), u32(uint32_t(rate) * 4), u16(4), u16(16);
+    w += "data", u32(bytes);
+    for (uint32_t i = 0; i < frames; ++i) u16(uint16_t(int16_t(std::lround(12000 * std::sin(i * 2 * M_PI * 440 / rate))))), u16(0);
+    return w;
+}
+
+// A .sng package (version 1) of `files`, with song.ini's keys as metadata.
+std::string sngFile(const std::vector<std::pair<std::string, std::string>>& meta,
+                    const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string out = "SNGPKG";
+    auto u = [](std::string& o, uint64_t v, int n) { for (int k = 0; k < n; ++k) o += char((v >> (8 * k)) & 0xFF); };
+    u(out, 1, 4);
+    uint8_t mask[16];
+    for (int k = 0; k < 16; ++k) mask[k] = uint8_t(37 * k + 11), out += char(mask[k]);
+    std::string m;
+    u(m, meta.size(), 8);
+    for (const auto& [k, v] : meta) u(m, k.size(), 4), m += k, u(m, v.size(), 4), m += v;
+    u(out, m.size(), 8), out += m;
+    uint64_t indexLen = 8;
+    for (const auto& f : files) indexLen += 1 + f.first.size() + 16;
+    uint64_t at = out.size() + 8 + indexLen + 8;  // past the index and the data length
+    std::string idx;
+    u(idx, files.size(), 8);
+    for (const auto& [name, data] : files) idx += char(name.size()), idx += name, u(idx, data.size(), 8), u(idx, at, 8), at += data.size();
+    u(out, idx.size(), 8), out += idx;
+    uint64_t total = 0;
+    for (const auto& f : files) total += f.second.size();
+    u(out, total, 8);
+    for (const auto& f : files)
+        for (size_t i = 0; i < f.second.size(); ++i) out += char(uint8_t(f.second[i]) ^ mask[i & 15] ^ uint8_t(i & 0xFF));
+    return out;
+}
+
+// Decodes `seconds` of `audio` from `fromFrame`; the peak of the first channel.
+float peakOf(PcmSource& audio, uint64_t fromFrame, double seconds) {
+    const int n = int(audio.sampleRate() * seconds);
+    std::vector<std::vector<float>> bufs(size_t(audio.channels()), std::vector<float>(size_t(n)));
+    std::vector<float*> ptr;
+    for (auto& b : bufs) ptr.push_back(b.data());
+    audio.seek(fromFrame);
+    audio.decode(ptr.data(), n);
+    float peak = 0;
+    for (float v : bufs[0]) peak = std::max(peak, std::fabs(v));
+    return peak;
 }
 
 const char* kChart = R"([Song]
@@ -156,18 +210,57 @@ void scanCheck(const std::string& root) {
     mkdir((r + "NoAudio").c_str(), 0777);
     writeFile(r + "NoAudio/song.ini", "[song]\nname = Silent\n");
     writeFile(r + "NoAudio/notes.chart", kChart);
-    writeFile(r + "NoAudio/song.mp3", "x");
+    writeFile(r + "NoAudio/song.m4a", "x");
+    mkdir((r + "Wav").c_str(), 0777);
+    writeFile(r + "Wav/song.ini", "[song]\nname = Wave\n");
+    writeFile(r + "Wav/notes.chart", kChart);
+    writeFile(r + "Wav/song.wav", wavFile(44100, 3));
+    // .sng packages: one in the pack, one at the top (a song of "Custom Songs").
+    const std::string sng = sngFile({{"name", "Packed"}, {"artist", "P"}, {"delay", "100"}},
+                                    {{"notes.chart", kChart}, {"guitar.wav", wavFile(44100, 3)}, {"song.wav", wavFile(44100, 3)}});
+    writeFile(r + "My Pack/packed.sng", sng);
+    writeFile(r + "Loose.sng", sngFile({}, {{"notes.chart", kChart}, {"song.wav", wavFile(44100, 1)}}));
+    writeFile(r + "Broken.sng", "SNGPKG\1\0\0\0 cut short");
     const std::vector<SongInfo> songs = ch::scan(r);
-    check(songs.size() == 2, "scan: two songs (one without .ogg audio skipped)");
-    if (songs.size() != 2) return;
-    const SongInfo& one = songs[0].name == "One" ? songs[0] : songs[1];
-    const SongInfo& two = songs[0].name == "One" ? songs[1] : songs[0];
-    check(one.foreignLabel == "My Pack" && two.foreignLabel == "Custom Songs", "scan: pack label, and Custom Songs for a top-level song");
-    check(one.pans.size() == 2 && one.cores == std::vector<int>{0, 0}, "scan: song.ogg alone: 2 channels, none muted on a miss");
-    check(two.pans.size() == 4 && two.cores == std::vector<int>{1, 1, 0, 0}, "scan: guitar.ogg first and muted on a miss");
-    check(one.foreign() && one.id == "ch_my_pack_song_one_", "scan: id and foreign");
-    check(ch::loadSong(two).charts[3].gems.size() == 6, "scan: loadSong reads the chart");
-    check(ch::openAudio(one) == nullptr, "scan: a stem that is not Ogg does not open");
+    check(songs.size() == 5, "scan: five songs (no audio and a broken .sng skipped)");
+    auto byName = [&](const char* n) -> const SongInfo* {
+        for (const SongInfo& s : songs)
+            if (s.name == n) return &s;
+        return nullptr;
+    };
+    const SongInfo *one = byName("One"), *two = byName("Two"), *wav = byName("Wave"), *packed = byName("Packed"), *loose = byName("Loose");
+    check(one && two && wav && packed && loose, "scan: the five by name (a package without a name: its file name)");
+    if (!one || !two || !wav || !packed || !loose) return;
+    check(one->foreignLabel == "My Pack" && two->foreignLabel == "Custom Songs", "scan: pack label, and Custom Songs for a top-level song");
+    check(packed->foreignLabel == "My Pack" && loose->foreignLabel == "Custom Songs", "scan: .sng labels as folders'");
+    check(one->pans.size() == 2 && one->cores == std::vector<int>{0, 0}, "scan: song.ogg alone: 2 channels, none muted on a miss");
+    check(two->pans.size() == 6 && two->cores == std::vector<int>{1, 1, 0, 0, 0, 0}, "scan: guitar.ogg first and muted on a miss, drums.mp3 a stem");
+    check(one->foreign() && one->id == "ch_my_pack_song_one_", "scan: id and foreign");
+    check(ch::loadSong(*two).charts[3].gems.size() == 6, "scan: loadSong reads the chart");
+    check(ch::openAudio(*one) == nullptr, "scan: a stem that is not Ogg does not open");
+    if (auto a = ch::openAudio(*wav)) {
+        check(a->sampleRate() == 44100 && a->lengthFrames() == 3 * 44100, "wav: 44100 Hz, 3 s");
+        check(peakOf(*a, 44100, 1) > 0.3f, "wav: a tone after a seek");
+    } else {
+        check(false, "wav: opens");
+    }
+    // The package: its metadata as song.ini, its chart and masked stems.
+    check(packed->pans.size() == 4 && packed->cores == std::vector<int>{1, 1, 0, 0}, ".sng: guitar.wav first and muted on a miss");
+    const Song ps = ch::loadSong(*packed);
+    check(ps.charts[3].gems.size() == 6 && near(ps.charts[3].gems[0].ms, 100), ".sng: the chart, moved by its metadata's delay");
+    if (auto a = ch::openAudio(*packed)) {
+        check(a->lengthFrames() == 3 * 44100, ".sng: the stems' length");
+        check(peakOf(*a, 0, 1) > 0.3f && peakOf(*a, 2 * 44100, 0.5) > 0.3f, ".sng: unmasked sound, from the start and after a seek");
+    } else {
+        check(false, ".sng: audio opens");
+    }
+    if (auto f = ch::SongFiles::open(r + "My Pack/packed.sng")) {
+        std::string chart;
+        check(f->read("notes.chart", chart) && chart == kChart, ".sng: a file reads back byte for byte");
+        check(f->iniText().find("delay = 100") != std::string::npos, ".sng: metadata as song.ini text");
+    } else {
+        check(false, ".sng: opens");
+    }
 }
 
 // A real song folder (given on the command line, read only): scanned
@@ -176,8 +269,10 @@ void scanCheck(const std::string& root) {
 void realSong(const std::string& root, const std::string& folder) {
     const std::string r = root + "/real/";
     mkdir(r.c_str(), 0777);
-    const std::string link = r + "song";
-    unlink(link.c_str());
+    const bool sng = folder.size() > 4 && folder.compare(folder.size() - 4, 4, ".sng") == 0;
+    const std::string link = r + (sng ? "song.sng" : "song");
+    unlink((r + "song").c_str());
+    unlink((r + "song.sng").c_str());
     if (symlink(folder.c_str(), link.c_str()) != 0) return check(false, ("real: link " + folder).c_str());
     const std::vector<SongInfo> songs = ch::scan(r);
     check(songs.size() == 1, ("real: scanned " + folder).c_str());
@@ -202,6 +297,30 @@ void realSong(const std::string& root, const std::string& folder) {
     std::printf("     %s - %s: %d Hz, %d channels, %.1f s long, %.0f ms song end; 10 s decoded in %.1f ms, peak %.2f\n",
                 s.artist.c_str(), s.name.c_str(), rate, channels, double(audio->lengthFrames()) / rate, double(song.endMs), ms, peak);
     check(peak > 0.01f, ("real: " + s.name + " decodes sound").c_str());
+    // A seek lands where decoding from the start gets to (MP3: the seek table).
+    const uint64_t at = audio->lengthFrames() / 3 + 12345;
+    const int win = 8192, settle = rate / 20;  // Opus decoders settle over the first ms after a seek: 50 ms not compared
+    std::vector<std::vector<float>> a(static_cast<size_t>(channels), std::vector<float>(static_cast<size_t>(win))), b = a;
+    std::vector<float*> pa, pb;
+    for (auto& v : a) pa.push_back(v.data());
+    for (auto& v : b) pb.push_back(v.data());
+    audio->seek(at);
+    audio->decode(pa.data(), win);
+    auto linear = ch::openAudio(s);
+    std::vector<std::vector<float>> skip(static_cast<size_t>(channels), std::vector<float>(static_cast<size_t>(rate)));
+    std::vector<float*> ps;
+    for (auto& v : skip) ps.push_back(v.data());
+    for (uint64_t done = 0; done < at;) {
+        const int n = int(std::min<uint64_t>(uint64_t(rate), at - done));
+        linear->decode(ps.data(), n);
+        done += uint64_t(n);
+    }
+    linear->decode(pb.data(), win);
+    float diff = 0;
+    for (size_t c = 0; c < a.size(); ++c)
+        for (int i = settle; i < win; ++i) diff = std::max(diff, std::fabs(a[c][size_t(i)] - b[c][size_t(i)]));
+    std::printf("     seek to %.2f s vs decoding up to it: largest difference %.5f\n", double(at) / rate, double(diff));
+    check(diff < 0.05f, ("real: " + s.name + " seeks to the right sample (Opus: not bit-exact after a seek)").c_str());
 }
 
 }  // namespace

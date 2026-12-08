@@ -3,21 +3,24 @@
 //
 // PS Vita: Clone Hero song folders as GH1 songs (issue #5, proof of concept).
 //
-// The player drops Clone Hero song folders under ux0:data/ghvita/songs/
-// (packs of folders allowed); each folder with a song.ini, a notes.mid or
-// notes.chart and Ogg Vorbis or Opus stems becomes a song in upstream's Custom Songs
+// The player drops Clone Hero song folders or .sng packages under
+// ux0:data/ghvita/songs/ (packs of them in folders allowed); each with a
+// song.ini (a package: its metadata), a notes.mid or notes.chart and Ogg
+// Vorbis, Opus, MP3 or WAV stems becomes a song in upstream's Custom Songs
 // overlay (the yellow fret on the quick play song list), one folder per pack.
+// The files are read through SongFiles (song_files.h), either kind alike.
 // They go through upstream's additive-songs path (game/foreign_songs.h),
 // implemented for the Vita in foreign_songs_vita.cpp.
 //
 // Only the guitar part (PART GUITAR / *Single) is played: GH1 has one
 // instrument. Clone Hero features GH1 does not have are mapped: tap notes play
-// as HOPOs, open notes are dropped (logged with their count). Not read yet:
-// .mp3 / .wav audio, .sng packages, video, lyrics.
+// as HOPOs, open notes are dropped (logged with their count). Not read:
+// lyrics, the other instruments' parts. Videos and background images are
+// song_video.h's.
 //
 // Everything a reader needs is in the SongInfo (audioPath = the song's
-// folder, midiPath = its chart file), so the main thread and the preview
-// worker share no state.
+// folder, ending in '/', or its .sng; midiPath = its chart, for logs), so the
+// main thread and the preview worker share no state.
 #pragma once
 
 #include <memory>

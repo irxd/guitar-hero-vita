@@ -29,6 +29,15 @@
 // Opus stems: opusfile (vdpm opusfile, opus, libogg; BSD).
 #include <opusfile.h>
 
+// MP3 / WAV stems: dr_mp3 / dr_wav (public domain or MIT-0,
+// vita/third_party/dr_libs), implemented in dr_libs_impl.c.
+#include "dr_mp3.h"
+#include "dr_wav.h"
+extern "C" drmp3_uint32 ghvita_drmp3_scan(drmp3* mp3, drmp3_uint64 spacing, drmp3_seek_point* points, drmp3_uint32 capacity,
+                                          drmp3_uint64* total);  // dr_libs_impl.c
+
+#include "song_files.h"
+
 namespace ch {
 namespace {
 
@@ -42,16 +51,6 @@ std::string trim(const std::string& s) {
     while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
     while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
     return s.substr(a, b - a);
-}
-
-bool readFile(const std::string& path, std::string& out) {
-    std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    out.clear();
-    char buf[64 * 1024];
-    for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;) out.append(buf, n);
-    std::fclose(f);
-    return true;
 }
 
 // A folder's files and subfolders (names as stored).
@@ -389,16 +388,36 @@ opus_int64 opusTell(void* f) { return opus_int64(ftello(static_cast<std::FILE*>(
 int opusClose(void* f) { return std::fclose(static_cast<std::FILE*>(f)); }
 constexpr OpusFileCallbacks kOpusFileCallbacks = {opusRead, opusSeek, opusTell, opusClose};
 
+// dr_mp3 / dr_wav reading a stdio FILE (the two libraries' callbacks match).
+size_t drRead(void* f, void* out, size_t n) { return std::fread(out, 1, n, static_cast<std::FILE*>(f)); }
+template <class Origin>
+unsigned drSeek(void* f, int offset, Origin origin) {
+    const int whence = int(origin) == 0 ? SEEK_SET : int(origin) == 1 ? SEEK_CUR : SEEK_END;  // DR*_SEEK_SET / CUR / END
+    return fseeko(static_cast<std::FILE*>(f), off_t(offset), whence) == 0;
+}
+template <class Int64>
+unsigned drTell(void* f, Int64* cursor) {
+    const off_t at = ftello(static_cast<std::FILE*>(f));
+    *cursor = Int64(at);
+    return at >= 0;
+}
+
+bool endsWith(const std::string& s, const char* ext) {
+    const size_t n = std::strlen(ext);
+    return s.size() >= n && s.compare(s.size() - n, n, ext) == 0;
+}
+
 // The song's stems mixed in fixed pairs of channels (see ch_songs.h); each
-// stem is Ogg Vorbis (stb_vorbis) or Opus (opusfile, always 48 kHz).
+// stem is Ogg Vorbis (stb_vorbis), Opus (opusfile, always 48 kHz), MP3
+// (dr_mp3, with a seek table) or WAV (dr_wav).
 class StemSource final : public PcmSource {
 public:
-    StemSource(const std::string& folder, const std::vector<std::string>& files) {
-        for (const std::string& file : files) {
+    StemSource(const SongFiles& files, const std::vector<std::string>& names) {
+        for (const std::string& name : names) {
             Stem s;
-            s.name = file;
-            if (!file.empty()) open(folder, s);
-            stems_.push_back(s);
+            s.name = name;
+            if (!name.empty()) open(files, s);
+            stems_.push_back(std::move(s));
         }
         if (rate_ == 0) rate_ = 44100;
     }
@@ -424,14 +443,14 @@ public:
                 float* bufs[2] = {left, right};
                 got = stb_vorbis_get_samples_float(s.vorbis, std::min(s.channels, 2), bufs, frames);
                 if (s.channels == 1) std::memcpy(right, left, sizeof(float) * size_t(got));
-            } else if (s.opus) {
-                got = decodeOpus(s, left, right, frames);
+            } else if (s.open()) {
+                got = decodeInterleaved(s, left, right, frames);
             }
             std::fill(left + got, left + frames, 0.0f);
             std::fill(right + got, right + frames, 0.0f);
         }
         pos_ += uint64_t(frames);
-        // Proof of concept: the decode cost, once per 10 s of audio.
+        // The decode cost, once per 10 s of audio.
         decodeNs_ += SDL_GetTicksNS() - t0;
         decodedFrames_ += uint64_t(frames);
         if (decodedFrames_ >= uint64_t(rate_) * 10) {
@@ -446,6 +465,8 @@ public:
             const uint64_t f = std::min<uint64_t>(frame, s.length);
             if (s.vorbis) stb_vorbis_seek(s.vorbis, unsigned(f));
             else if (s.opus) op_pcm_seek(s.opus, ogg_int64_t(f));
+            else if (s.mp3) drmp3_seek_to_pcm_frame(s.mp3.get(), f);
+            else if (s.wav) drwav_seek_to_pcm_frame(s.wav.get(), f);
         }
         pos_ = frame;
     }
@@ -455,38 +476,76 @@ private:
         std::string name;
         stb_vorbis* vorbis = nullptr;
         OggOpusFile* opus = nullptr;
+        std::unique_ptr<drmp3> mp3;
+        std::unique_ptr<drwav> wav;
+        std::vector<drmp3_seek_point> seekPoints;  // bound to mp3
+        std::FILE* file = nullptr;                 // mp3 / wav's (the others own theirs)
         int channels = 0;
         uint64_t length = 0;
-        bool open() const { return vorbis || opus; }
+        bool open() const { return vorbis || opus || mp3 || wav; }
     };
 
-    void open(const std::string& folder, Stem& s) {
-        const std::string path = folder + s.name;
+    void open(const SongFiles& files, Stem& s) {
+        const std::string what = files.path() + s.name;
         // A 64 KB stdio buffer: the default one would read the memory card
         // in many small pieces from the audio thread.
-        std::FILE* f = std::fopen(path.c_str(), "rb");
+        std::FILE* f = files.openFile(s.name);
         if (!f) {
-            SDL_Log("ch: %s: cannot open; silent", path.c_str());
+            SDL_Log("ch: %s: cannot open; silent", what.c_str());
             return;
         }
-        std::setvbuf(f, nullptr, _IOFBF, 64 * 1024);
         int err = 0, rate = 0;
         const std::string name = lower(s.name);
-        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".opus") == 0) {
+        const uint64_t t0 = SDL_GetTicksNS();
+        if (endsWith(name, ".opus")) {
             s.opus = op_open_callbacks(f, &kOpusFileCallbacks, nullptr, 0, &err);  // owns `f` once open
             if (!s.opus) {
                 std::fclose(f);
-                SDL_Log("ch: %s: cannot decode (opusfile error %d); silent", path.c_str(), err);
+                SDL_Log("ch: %s: cannot decode (opusfile error %d); silent", what.c_str(), err);
                 return;
             }
             rate = 48000;
             s.channels = op_channel_count(s.opus, -1);
             const ogg_int64_t total = op_pcm_total(s.opus, -1);
             s.length = total > 0 ? uint64_t(total) : 0;
+        } else if (endsWith(name, ".mp3")) {
+            s.file = f;
+            s.mp3 = std::make_unique<drmp3>();
+            if (!drmp3_init(s.mp3.get(), drRead, drSeek, drTell, nullptr, f, nullptr)) {
+                s.mp3.reset();
+                close(s);
+                SDL_Log("ch: %s: cannot decode (not MP3); silent", what.c_str());
+                return;
+            }
+            rate = int(s.mp3->sampleRate);
+            s.channels = int(s.mp3->channels);
+            // One pass over the frame headers gives the length and a seek
+            // table (a point a second, up to 20 minutes): seeking (previews,
+            // restarts) then decodes from the nearest point, not from the start.
+            s.seekPoints.resize(1200);
+            drmp3_uint64 total = 0;
+            const drmp3_uint32 points =
+                ghvita_drmp3_scan(s.mp3.get(), drmp3_uint64(std::max(1, rate)), s.seekPoints.data(), drmp3_uint32(s.seekPoints.size()), &total);
+            s.seekPoints.resize(points);
+            s.length = total;
+            if (points) drmp3_bind_seek_table(s.mp3.get(), points, s.seekPoints.data());
+            drmp3_seek_to_pcm_frame(s.mp3.get(), 0);
+        } else if (endsWith(name, ".wav")) {
+            s.file = f;
+            s.wav = std::make_unique<drwav>();
+            if (!drwav_init(s.wav.get(), drRead, drSeek, drTell, f, nullptr)) {
+                s.wav.reset();
+                close(s);
+                SDL_Log("ch: %s: cannot decode (not a WAV dr_wav reads); silent", what.c_str());
+                return;
+            }
+            rate = int(s.wav->sampleRate);
+            s.channels = int(s.wav->channels);
+            s.length = s.wav->totalPCMFrameCount;
         } else {
             s.vorbis = stb_vorbis_open_file(f, 1, &err, nullptr);  // closes `f` when it fails or is closed
             if (!s.vorbis) {
-                SDL_Log("ch: %s: cannot decode (stb_vorbis error %d); silent", path.c_str(), err);
+                SDL_Log("ch: %s: cannot decode (stb_vorbis error %d); silent", what.c_str(), err);
                 return;
             }
             const stb_vorbis_info vi = stb_vorbis_get_info(s.vorbis);
@@ -494,31 +553,45 @@ private:
             s.channels = vi.channels;
             s.length = stb_vorbis_stream_length_in_samples(s.vorbis);
         }
+        if (s.mp3)
+            SDL_Log("ch: %s: MP3 %d Hz, %.0f s, %u seek points, opened in %.0f ms", what.c_str(), rate, double(s.length) / std::max(1, rate),
+                    unsigned(s.seekPoints.size()), double(SDL_GetTicksNS() - t0) / 1e6);
         if (rate_ == 0) rate_ = rate;
         if (rate != rate_) {
-            SDL_Log("ch: %s: %d Hz, the song is %d Hz; silent", path.c_str(), rate, rate_);
+            SDL_Log("ch: %s: %d Hz, the song is %d Hz; silent", what.c_str(), rate, rate_);
             close(s);
             return;
         }
         length_ = std::max<uint64_t>(length_, s.length);
-        if (s.channels > 2) SDL_Log("ch: %s: %d channels; only the first two play", path.c_str(), s.channels);
+        if (s.channels > 2) SDL_Log("ch: %s: %d channels; only the first two play", what.c_str(), s.channels);
     }
 
     static void close(Stem& s) {
         if (s.vorbis) stb_vorbis_close(s.vorbis);
         if (s.opus) op_free(s.opus);
-        s.vorbis = nullptr, s.opus = nullptr;
+        if (s.mp3) drmp3_uninit(s.mp3.get());
+        if (s.wav) drwav_uninit(s.wav.get());
+        if (s.file) std::fclose(s.file);
+        s.vorbis = nullptr, s.opus = nullptr, s.file = nullptr;
+        s.mp3.reset(), s.wav.reset();
     }
 
-    // Up to `frames` frames of an Opus stem into left / right; the count.
-    int decodeOpus(Stem& s, float* left, float* right, int frames) {
+    // Up to `frames` frames of an Opus / MP3 / WAV stem into left / right; the count.
+    int decodeInterleaved(Stem& s, float* left, float* right, int frames) {
         const int ch = std::max(1, s.channels);
         if (interleaved_.size() < size_t(frames) * size_t(ch)) interleaved_.resize(size_t(frames) * size_t(ch));
         int got = 0;
         while (got < frames) {
-            const int n = op_read_float(s.opus, interleaved_.data(), (frames - got) * ch, nullptr);
-            if (n == OP_HOLE) continue;  // a gap in the stream: skip it
-            if (n <= 0) break;           // the end, or an error
+            int n = 0;
+            if (s.opus) {
+                n = op_read_float(s.opus, interleaved_.data(), (frames - got) * ch, nullptr);
+                if (n == OP_HOLE) continue;  // a gap in the stream: skip it
+            } else if (s.mp3) {
+                n = int(drmp3_read_pcm_frames_f32(s.mp3.get(), drmp3_uint64(frames - got), interleaved_.data()));
+            } else if (s.wav) {
+                n = int(drwav_read_pcm_frames_f32(s.wav.get(), drwav_uint64(frames - got), interleaved_.data()));
+            }
+            if (n <= 0) break;  // the end, or an error
             for (int i = 0; i < n; ++i) {
                 left[got + i] = interleaved_[size_t(i * ch)];
                 right[got + i] = interleaved_[size_t(i * ch + (ch > 1 ? 1 : 0))];
@@ -535,18 +608,18 @@ private:
     uint64_t decodeNs_ = 0, decodedFrames_ = 0;
 };
 
-// The stem files of a folder, in stemNames() order: "<stem>.ogg", else "<stem>.opus".
-std::vector<std::string> stemFiles(const std::vector<std::string>& files, std::vector<std::string>* other) {
+// The stem files of a song, in stemNames() order: "<stem>.ogg", else .opus,
+// .mp3, .wav (the first a stem has).
+std::vector<std::string> stemFiles(const SongFiles& files) {
     std::map<std::string, std::string> byLower;
-    for (const std::string& f : files) byLower[lower(f)] = f;
+    for (const std::string& f : files.names()) byLower[lower(f)] = f;
     std::vector<std::string> out;
-    for (const std::string& stem : stemNames()) {
-        if (auto it = byLower.find(stem + ".ogg"); it != byLower.end()) out.push_back(it->second);
-        else if (auto op = byLower.find(stem + ".opus"); op != byLower.end()) out.push_back(op->second);
-        else if (other)
-            for (const char* ext : {".mp3", ".wav"})
-                if (byLower.count(stem + ext)) other->push_back(stem + ext);
-    }
+    for (const std::string& stem : stemNames())
+        for (const char* ext : {".ogg", ".opus", ".mp3", ".wav"})
+            if (auto it = byLower.find(stem + ext); it != byLower.end()) {
+                out.push_back(it->second);
+                break;
+            }
     return out;
 }
 
@@ -556,58 +629,72 @@ std::string idOf(const std::string& rel) {
     return id;
 }
 
+// The chart of a song's files: notes.mid, else notes.chart; "" when none.
+std::string chartFile(const SongFiles& files) {
+    const std::string mid = files.find("notes.mid");
+    return mid.empty() ? files.find("notes.chart") : mid;
+}
+
+// A song folder or .sng at `path` (`rel` from the songs root) as a song, if it is one.
+void addSong(const std::string& path, const std::string& rel, const std::string& label, std::vector<SongInfo>& out) {
+    const std::unique_ptr<SongFiles> files = SongFiles::open(path);
+    if (!files) return;
+    const std::string chart = chartFile(*files);
+    if (chart.empty()) {
+        SDL_Log("ch: skipped %s: no notes.mid or notes.chart", path.c_str());
+        return;
+    }
+    const std::vector<std::string> stems = stemFiles(*files);
+    if (stems.empty()) {
+        SDL_Log("ch: skipped %s: no audio (.ogg / .opus / .mp3 / .wav stems)", path.c_str());
+        return;
+    }
+    const IniInfo ini = parseIni(files->iniText());
+    if (ini.diffGuitar == -1) {
+        SDL_Log("ch: skipped %s: no guitar part (diff_guitar -1)", path.c_str());
+        return;
+    }
+    SongInfo s;
+    s.id = idOf(rel);
+    std::string base = rel;
+    if (!base.empty() && base.back() == '/') base.pop_back();
+    base = base.substr(base.find_last_of('/') + 1);
+    if (files->package() && endsWith(lower(base), ".sng")) base.resize(base.size() - 4);
+    s.name = ini.name.empty() ? cleanText(base) : ini.name;
+    s.artist = ini.artist;
+    s.audioPath = path;  // the folder (ending in '/') or the .sng
+    s.midiPath = files->package() ? path + "/" + chart : path + chart;
+    s.previewStartMs = float(ini.previewStartMs >= 0 ? ini.previewStartMs
+                             : ini.songLengthMs > 0 ? ini.songLengthMs * 0.35 : 30000.0);
+    s.previewEndMs = s.previewStartMs + 30000.0f;
+    const bool guitarStem = lower(stems[0]).rfind("guitar.", 0) == 0 && stems.size() > 1;
+    for (size_t i = 0; i < stems.size(); ++i) {
+        for (float pan : {-1.0f, 1.0f}) {
+            s.pans.push_back(pan);
+            s.vols.push_back(1.0f);
+            s.cores.push_back(guitarStem && i == 0 ? 1 : 0);
+        }
+    }
+    s.foreignDisc = 0;
+    s.foreignSong = int(out.size());
+    s.foreignLabel = label;
+    out.push_back(std::move(s));
+}
+
 void scanDir(const std::string& root, const std::string& rel, const std::string& label, int depth, std::vector<SongInfo>& out) {
     const std::string dir = root + rel;
     std::vector<std::string> files, dirs;
     listDir(dir, files, dirs);
-    std::map<std::string, std::string> byLower;
-    for (const std::string& f : files) byLower[lower(f)] = f;
-    if (byLower.count("song.ini")) {
-        const std::string chart = byLower.count("notes.mid") ? byLower["notes.mid"] : byLower.count("notes.chart") ? byLower["notes.chart"] : "";
-        if (chart.empty()) {
-            SDL_Log("ch: skipped %s: no notes.mid or notes.chart", dir.c_str());
-            return;
-        }
-        std::vector<std::string> other;
-        const std::vector<std::string> stems = stemFiles(files, &other);
-        if (stems.empty()) {
-            SDL_Log("ch: skipped %s: no .ogg / .opus audio%s%s", dir.c_str(), other.empty() ? "" : " (not supported yet: ",
-                    other.empty() ? "" : (other[0] + ")").c_str());
-            return;
-        }
-        if (!other.empty()) SDL_Log("ch: %s: %u stem(s) not in .ogg / .opus left out (e.g. %s)", dir.c_str(), unsigned(other.size()), other[0].c_str());
-        std::string text;
-        readFile(dir + byLower["song.ini"], text);
-        const IniInfo ini = parseIni(text);
-        if (ini.diffGuitar == -1) {
-            SDL_Log("ch: skipped %s: no guitar part (diff_guitar -1)", dir.c_str());
-            return;
-        }
-        SongInfo s;
-        s.id = idOf(rel);
-        std::string folderName = rel.substr(0, rel.size() - 1);
-        folderName = folderName.substr(folderName.find_last_of('/') + 1);
-        s.name = ini.name.empty() ? cleanText(folderName) : ini.name;
-        s.artist = ini.artist;
-        s.audioPath = dir;
-        s.midiPath = dir + chart;
-        s.previewStartMs = float(ini.previewStartMs >= 0 ? ini.previewStartMs
-                                 : ini.songLengthMs > 0 ? ini.songLengthMs * 0.35 : 30000.0);
-        s.previewEndMs = s.previewStartMs + 30000.0f;
-        const bool guitarStem = lower(stems[0]) == "guitar.ogg" && stems.size() > 1;
-        for (size_t i = 0; i < stems.size(); ++i) {
-            for (float pan : {-1.0f, 1.0f}) {
-                s.pans.push_back(pan);
-                s.vols.push_back(1.0f);
-                s.cores.push_back(guitarStem && i == 0 ? 1 : 0);
-            }
-        }
-        s.foreignDisc = 0;
-        s.foreignSong = int(out.size());
-        s.foreignLabel = label;
-        out.push_back(std::move(s));
+    bool folderSong = false;
+    for (const std::string& f : files) folderSong = folderSong || lower(f) == "song.ini";
+    if (folderSong) {
+        addSong(dir, rel, label, out);
         return;
     }
+    // .sng packages here: songs of this folder's label.
+    std::sort(files.begin(), files.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+    for (const std::string& f : files)
+        if (endsWith(lower(f), ".sng")) addSong(dir + f, rel + f, label, out);
     if (depth >= 6) return;
     for (const std::string& d : dirs) {
         std::string childLabel = label;
@@ -689,14 +776,14 @@ Song songFromMidi(const MidiFile& midi, const IniInfo& ini) {
 }
 
 Song loadSong(const SongInfo& info) {
-    std::string text;
-    readFile(info.audioPath + "song.ini", text);  // case: FAT / exFAT names are case-insensitive
-    const IniInfo ini = parseIni(text);
+    const std::unique_ptr<SongFiles> files = SongFiles::open(info.audioPath);
+    if (!files) throw std::runtime_error("cannot read " + info.audioPath);
+    const IniInfo ini = parseIni(files->iniText());
+    const std::string chartName = chartFile(*files);
     std::string chart;
-    if (!readFile(info.midiPath, chart)) throw std::runtime_error("cannot read " + info.midiPath);
+    if (chartName.empty() || !files->read(chartName, chart)) throw std::runtime_error("cannot read " + info.midiPath);
     const uint64_t t0 = SDL_GetTicksNS();
-    const std::string path = lower(info.midiPath);
-    const bool midi = path.size() >= 4 && path.compare(path.size() - 4, 4, ".mid") == 0;
+    const bool midi = endsWith(lower(chartName), ".mid");
     Song song = midi ? songFromMidi(parseMidi(Bytes(chart.begin(), chart.end())), ini) : songFromChart(chart, ini);
     SDL_Log("ch: %s: %u / %u / %u / %u notes (easy..expert), %.0f ms", info.midiPath.c_str(),
             unsigned(song.charts[0].gems.size()), unsigned(song.charts[1].gems.size()), unsigned(song.charts[2].gems.size()),
@@ -706,13 +793,13 @@ Song loadSong(const SongInfo& info) {
 }
 
 std::unique_ptr<PcmSource> openAudio(const SongInfo& info) {
-    std::vector<std::string> files, dirs;
-    listDir(info.audioPath, files, dirs);
-    std::vector<std::string> stems = stemFiles(files, nullptr);
+    const std::unique_ptr<SongFiles> files = SongFiles::open(info.audioPath);
+    if (!files) return nullptr;
+    std::vector<std::string> stems = stemFiles(*files);
     // The layout was fixed at scan time (two channels per stem); a stem added
     // or removed since would shift it, so keep to the scanned count.
     stems.resize(info.pans.size() / 2, "");
-    auto src = std::make_unique<StemSource>(info.audioPath, stems);
+    auto src = std::make_unique<StemSource>(*files, stems);
     if (!src->any()) return nullptr;
     return src;
 }
