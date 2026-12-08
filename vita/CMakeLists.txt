@@ -97,8 +97,18 @@ target_link_libraries(ghvita PRIVATE ghvita_stb_vorbis)
 target_include_directories(ghvita PRIVATE ${GD01_STB_VORBIS_DIR})
 # Opus stems (most current Clone Hero charts): opusfile, opus and libogg from
 # vdpm (BSD; tools/setup-vitasdk.sh installs them).
-target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
-target_link_libraries(ghvita PRIVATE opusfile opus ogg)
+# GD01_OPUS_DIR: our fixed-point libopus (tools/build-opus.sh: ARM assembly
+# and NEON intrinsics) in place of vdpm's floating-point one.
+set(GD01_OPUS_DIR "" CACHE PATH "Folder with lib/libopus.a + include/opus from tools/build-opus.sh")
+if(GD01_OPUS_DIR)
+  target_include_directories(ghvita BEFORE PRIVATE ${GD01_OPUS_DIR}/include/opus)
+  target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)  # opusfile.h
+  target_link_libraries(ghvita PRIVATE opusfile ${GD01_OPUS_DIR}/lib/libopus.a ogg)
+  message(STATUS "libopus: ${GD01_OPUS_DIR}/lib/libopus.a")
+else()
+  target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
+  target_link_libraries(ghvita PRIVATE opusfile opus ogg)
+endif()
 # minimp4 (CC0; vita/third_party/minimp4) reads the song videos' MP4 files,
 # compiled on its own like stb_vorbis.
 add_library(ghvita_minimp4 STATIC src/minimp4_impl.c)

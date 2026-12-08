@@ -34,11 +34,15 @@ done
 # links the SDK's.
 VITAGL_DIR="${VITAGL_DIR-/root/build/vitagl}"
 [ -f "$VITAGL_DIR/libvitaGL.a" ] || VITAGL_DIR=""
+# Our fixed-point libopus (tools/build-opus.sh) when it exists; OPUS_DIR=
+# (empty) uses the SDK's floating-point one.
+OPUS_DIR="${OPUS_DIR-/root/build/opus-fixed}"
+[ -f "$OPUS_DIR/lib/libopus.a" ] || OPUS_DIR=""
 
 cmake -S "$REPO/vita" -B "$OUT" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DGD01_VITAGL_DIR="$VITAGL_DIR"
+    -DGD01_VITAGL_DIR="$VITAGL_DIR"     -DGD01_OPUS_DIR="$OPUS_DIR"
 cmake --build "$OUT" -- "$@"
 
 if [ -f "$OUT/ghvita.vpk" ]; then

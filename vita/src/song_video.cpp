@@ -16,12 +16,14 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 
 #include "ch_songs.h"
 #include "gl_thread.h"
 #include "minimp4.h"
 #include "song_files.h"
 #include "stb_image.h"
+#include "vita_profile.h"
 
 // In libSceVideodec_stub, not in its header.
 extern "C" int sceAvcdecDecodeFlush(SceAvcdecCtrl* decoder);
@@ -50,6 +52,122 @@ struct Sample {
     uint32_t bytes;
     double ms;  // presentation time
     bool sync;  // a key frame
+};
+
+// The video file read ahead on a thread of its own. A memory card read on
+// the game thread took 5-25 ms for a few KB whenever the card was busy (the
+// audio stream's reads, log writes), once 1 s (hardware, 2026-12-08): the
+// game thread now only copies from memory. Up to kAhead bytes past the last
+// sample asked for are kept, in kChunk pieces read in file order (the
+// samples of an MP4 from the formatter are in file order).
+class Prefetch {
+public:
+    static constexpr uint32_t kChunk = 256 * 1024;
+    static constexpr uint64_t kAhead = 4u << 20;
+
+    // Starts reading `fd` (size `size`) at `from`; the first chunk is read
+    // before it returns, so the video's start is there at once.
+    bool start(SceUID fd, int64_t size, uint64_t from) {
+        fd_ = fd, size_ = uint64_t(size), want_ = from;
+        lock_ = SDL_CreateMutex();
+        cond_ = SDL_CreateCondition();
+        if (!lock_ || !cond_) return false;
+        readChunk(from, gen_);
+        thread_ = SDL_CreateThread(&Prefetch::threadMain, "ghvita video read", this);
+        return thread_ != nullptr;
+    }
+    ~Prefetch() {
+        if (thread_) {
+            SDL_LockMutex(lock_);
+            stop_ = true;
+            SDL_SignalCondition(cond_);
+            SDL_UnlockMutex(lock_);
+            SDL_WaitThread(thread_, nullptr);
+        }
+        if (cond_) SDL_DestroyCondition(cond_);
+        if (lock_) SDL_DestroyMutex(lock_);
+    }
+
+    // Copies bytes [offset, offset + n) when they are read already; else
+    // points the reader there (a seek: it starts again from `offset`) and
+    // returns false. Never waits for the card.
+    bool take(uint64_t offset, uint32_t n, uint8_t* dest) {
+        SDL_LockMutex(lock_);
+        if (offset < want_ || offset > want_ + kAhead) {  // a seek
+            want_ = offset;
+            ++gen_;
+            chunks_.clear();
+        } else {
+            want_ = offset;
+        }
+        SDL_SignalCondition(cond_);
+        bool ok = true;
+        for (uint64_t at = offset, end = offset + n; at < end && ok;) {
+            ok = false;
+            for (const Chunk& c : chunks_) {
+                if (at < c.offset || at >= c.offset + c.data.size()) continue;
+                const uint64_t k = std::min<uint64_t>(end, c.offset + c.data.size()) - at;
+                std::memcpy(dest + (at - offset), c.data.data() + (at - c.offset), size_t(k));
+                at += k;
+                ok = true;
+                break;
+            }
+        }
+        if (!ok) ++misses_;
+        SDL_UnlockMutex(lock_);
+        return ok;
+    }
+    int misses() const { return misses_; }
+
+private:
+    struct Chunk {
+        uint64_t offset;
+        std::vector<uint8_t> data;
+    };
+
+    static int SDLCALL threadMain(void* self) {
+        static_cast<Prefetch*>(self)->run();
+        return 0;
+    }
+    void run() {
+        SDL_LockMutex(lock_);
+        while (!stop_) {
+            while (!chunks_.empty() && chunks_.front().offset + chunks_.front().data.size() <= want_) chunks_.pop_front();
+            const uint64_t next = chunks_.empty() ? want_ : chunks_.back().offset + chunks_.back().data.size();
+            if (next >= size_ || next - want_ >= kAhead) {
+                SDL_WaitConditionTimeout(cond_, lock_, 200);
+                continue;
+            }
+            const uint64_t gen = gen_;
+            SDL_UnlockMutex(lock_);
+            readChunk(next, gen);
+            SDL_LockMutex(lock_);
+        }
+        SDL_UnlockMutex(lock_);
+    }
+    // Reads the chunk at `at` (outside the lock) and keeps it unless a seek
+    // came meanwhile (generation `gen` passed).
+    void readChunk(uint64_t at, uint64_t gen) {
+        Chunk c{at, std::vector<uint8_t>(size_t(std::min<uint64_t>(kChunk, size_ - at)))};
+        const int got = sceIoPread(fd_, c.data.data(), c.data.size(), int64_t(at));
+        if (got <= 0) {
+            SDL_Delay(50);  // a read error: try again later rather than spin
+            return;
+        }
+        c.data.resize(size_t(got));
+        if (lock_) SDL_LockMutex(lock_);
+        if (gen == gen_) chunks_.push_back(std::move(c));
+        if (lock_) SDL_UnlockMutex(lock_);
+    }
+
+    SceUID fd_ = -1;
+    uint64_t size_ = 0, want_ = 0, gen_ = 0;
+    std::deque<Chunk> chunks_;
+    SDL_Mutex* lock_ = nullptr;
+    SDL_Condition* cond_ = nullptr;
+    SDL_Thread* thread_ = nullptr;
+    bool stop_ = false;
+    int misses_ = 0;
 };
 
 // vitaGL memory (CDRAM), aligned; the base pointer is kept before the block.
@@ -91,6 +209,9 @@ struct SongVideo::Impl {
     int errors = 0;
     // Statistics, logged every 10 s of video.
     double decodeMs = 0;
+    double frameReadMs = 0, frameDecodeMs = 0;  // this frame's (a slow frame is logged)
+    uint32_t frameBytes = 0;
+    std::unique_ptr<Prefetch> prefetch;  // reset first in ~Impl: stopped before `file` closes
     int decodes = 0, seeks = 0;
     double statsAtMs = 0;
 
@@ -209,11 +330,16 @@ struct SongVideo::Impl {
         return true;
     }
 
-    // Decodes sample `s` into buffer `slot`; true when a picture came out.
-    bool decode(size_t s, int slot) {
+    enum Decoded { Picture, NoPicture, NotRead };
+    // Decodes sample `s` into buffer `slot`; NotRead when the reader has not
+    // got its bytes yet (nothing done: try again next frame).
+    Decoded decode(size_t s, int slot) {
         const Sample& smp = samples[s];
         sample.resize(smp.bytes);
-        if (sceIoPread(file, sample.data(), smp.bytes, int64_t(smp.offset)) != int(smp.bytes)) return fail("read");
+        const uint64_t r0 = sceKernelGetProcessTimeWide();
+        if (!prefetch->take(smp.offset, smp.bytes, sample.data())) return NotRead;
+        frameReadMs += double(sceKernelGetProcessTimeWide() - r0) / 1000.0;
+        frameBytes += smp.bytes;
         packet.clear();
         if (smp.sync) packet.insert(packet.end(), config.begin(), config.end());
         const uint8_t* p = sample.data();
@@ -243,15 +369,16 @@ struct SongVideo::Impl {
         out.pPicture = pics;
         const uint64_t t0 = sceKernelGetProcessTimeWide();
         const int r = sceAvcdecDecode(&ctrl, &au, &out);
-        decodeMs += double(sceKernelGetProcessTimeWide() - t0) / 1000.0;
+        const double ms = double(sceKernelGetProcessTimeWide() - t0) / 1000.0;
+        decodeMs += ms, frameDecodeMs += ms;
         ++decodes;
         if (r < 0) return fail("sceAvcdecDecode", r);
-        return out.numOfOutput > 0;
+        return out.numOfOutput > 0 ? Picture : NoPicture;
     }
 
-    bool fail(const char* what, int code = 0) {
+    Decoded fail(const char* what, int code = 0) {
         if (errors++ < 5) SDL_Log("song video: %s: %s 0x%08x (sample %u)", path.c_str(), what, unsigned(code), unsigned(next));
-        return false;
+        return NoPicture;
     }
 
     // Starts again from the key frame at or before sample `s`.
@@ -263,6 +390,7 @@ struct SongVideo::Impl {
     }
 
     ~Impl() {
+        prefetch.reset();
         if (decoderOpen) sceAvcdecDeleteDecoder(&ctrl);
         if (library) sceVideodecTermLibrary(kCodec);
         if (decoderMem || buffers[0]) {
@@ -401,6 +529,11 @@ std::unique_ptr<SongVideo> SongVideo::open(const std::string& songPath) {
     }
     impl->mp4Open = true;
     if (!impl->findTrack() || !impl->openDecoder()) return nullptr;
+    impl->prefetch = std::make_unique<Prefetch>();
+    if (!impl->prefetch->start(impl->file, impl->fileSize, impl->samples.front().offset)) {
+        SDL_Log("song video: %s: no reader thread (%s)", path.c_str(), SDL_GetError());
+        return nullptr;
+    }
 
     std::unique_ptr<SongVideo> v(new SongVideo());
     v->width_ = int(impl->width), v->height_ = int(impl->height);
@@ -447,8 +580,8 @@ SongVideo::~SongVideo() {
     }
     if (impl_) {
         Impl& m = *impl_;
-        SDL_Log("song video: closed (%d decodes, %.2f ms each, %d seeks, %d errors)", m.decodes,
-                m.decodes ? m.decodeMs / m.decodes : 0.0, m.seeks, m.errors);
+        SDL_Log("song video: closed (%d decodes, %.2f ms each, %d seeks, %d errors, %d not read in time)", m.decodes,
+                m.decodes ? m.decodeMs / m.decodes : 0.0, m.seeks, m.errors, m.prefetch ? m.prefetch->misses() : 0);
     }
 }
 
@@ -472,14 +605,24 @@ int SongVideo::frame(double songMs, float& u1, float& v1) {
         auto k = std::upper_bound(m.keys.begin(), m.keys.end(), target);
         if (k != m.keys.begin() && *(k - 1) > m.next) m.seek(target);  // far behind: from the last key frame
     }
-    for (int n = 0; m.next <= target && n < kMaxDecodesPerFrame; ++n) {
+    const uint64_t f0 = sceKernelGetProcessTimeWide();
+    m.frameReadMs = m.frameDecodeMs = 0, m.frameBytes = 0;
+    int decoded = 0;
+    for (int n = 0; m.next <= target && n < kMaxDecodesPerFrame; ++n, ++decoded) {
         const bool show = m.next == target || n == kMaxDecodesPerFrame - 1;
         const int slot = show ? (m.shown + 1) % kShown : kScratch;
-        if (m.decode(m.next, slot) && show) m.shown = slot, m.shownSample = m.next;
+        const Impl::Decoded d = m.decode(m.next, slot);
+        if (d == Impl::NotRead) break;  // the reader is behind: the shown picture stays, on next frame
+        if (d == Impl::Picture && show) m.shown = slot, m.shownSample = m.next;
         ++m.next;
     }
+    if (const double ms = double(sceKernelGetProcessTimeWide() - f0) / 1000.0; ms > 6.0 && periodicReports())
+        SDL_Log("song video: slow frame at song %.2f s: %.1f ms, %d picture(s), %u KB, read %.1f ms, decode %.1f ms", songMs / 1000.0, ms,
+                decoded, unsigned(m.frameBytes / 1024), m.frameReadMs, m.frameDecodeMs);
     if (vt - m.statsAtMs >= 10000) {
-        if (m.decodes) SDL_Log("song video: %d decodes, %.2f ms each, %d seeks", m.decodes, m.decodeMs / m.decodes, m.seeks);
+        if (m.decodes && periodicReports())
+            SDL_Log("song video: %d decodes, %.2f ms each, %d seeks, %d not read in time", m.decodes, m.decodeMs / m.decodes, m.seeks,
+                    m.prefetch->misses());
         m.statsAtMs = vt;
     }
     return m.shown;

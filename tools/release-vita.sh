@@ -89,6 +89,11 @@ for h in core_renderer_spirv.h core_post_fx_hdr_spirv.h; do cp "$OUT/gen/$h" "$S
 # vitaGL as linked (LGPL-3.0), built by tools/build-vitagl.sh with its flags.
 mkdir -p "$SRC/third_party/vitaGL"
 git -C "$VITAGL_SRC" archive HEAD -- Makefile source COPYING COPYING.LESSER README.md | tar -x -C "$SRC/third_party/vitaGL"  # no samples
+# libopus as linked (BSD-3-Clause): Xiph's release tarball, built by tools/build-opus.sh.
+mkdir -p "$SRC/third_party/opus"
+OPUS_TARBALL="${OPUS_TARBALL:-/root/build/opus-1.5.2.tar.gz}"
+[ -f "$OPUS_TARBALL" ] || die "no $OPUS_TARBALL: run tools/build-opus.sh first"
+cp "$OPUS_TARBALL" "$SRC/third_party/opus/"
 cat > "$SRC/BUILD-FROM-SOURCE.txt" <<EOF
 GH Vita $VERSION, source of the release build (repo commit $COMMIT).
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
@@ -96,11 +101,15 @@ Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 Needs VitaSDK (tools/setup-vitasdk.sh, Ubuntu or WSL2) and CMake.
   1. vitaGL:  SRC=\$PWD/third_party/vitaGL bash tools/build-vitagl.sh
      (or any vitaGL: the build links /root/build/vitagl/libvitaGL.a when it exists, else the SDK's)
-  2. game:    DESKTOP=\$PWD/vita bash tools/build-vita.sh
+  2. libopus: TARBALL=\$PWD/third_party/opus/opus-1.5.2.tar.gz bash tools/build-opus.sh
+     (fixed-point with ARM assembly; without it the build links the SDK's libopus)
+  3. game:    DESKTOP=\$PWD/vita bash tools/build-vita.sh
      (the SPIR-V headers are in vita/gen/, so no desktop build is needed)
 The VPK is written to /root/build/gd01-vita/ghvita.vpk and build-out/.
 Licenses: LICENSE and LICENSE-ADDITIONAL-TERMS.md (GDE, PolyForm Noncommercial 1.0.0 plus terms),
-third_party/vitaGL/COPYING.LESSER (LGPL-3.0). CHANGES.md lists every change to upstream files.
+third_party/vitaGL/COPYING.LESSER (LGPL-3.0), libopus: COPYING in its tarball (BSD-3-Clause);
+dr_mp3 / dr_wav and minimp4 in vita/third_party (public domain / MIT-0, CC0).
+CHANGES.md lists every change to upstream files.
 EOF
 tar -C "$STAGE" -czf "$DIST/$NAME-source.tar.gz" "$NAME-source"
 

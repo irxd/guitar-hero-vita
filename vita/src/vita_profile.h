@@ -19,6 +19,11 @@ namespace vita {
 
 void profilePhase(const char* name);
 
+// True in measured runs (GHVITA_PHASES >= 1). Periodic log lines during a
+// song are written only then: a log write to the memory card stalls reads
+// and frames (see the memory report in vita_platform.cpp).
+bool periodicReports();
+
 // A nested phase: push switches to `name`, pop returns to the phase that was
 // current at the push (for a function called from several phases).
 void profilePush(const char* name);

@@ -1059,6 +1059,8 @@ void flushGpuFrees() {
             before, after, double(SDL_GetTicksNS() - t0) / 1e6);
 }
 
+bool periodicReports() { return gPhaseLevel > 0; }
+
 void profilePhase(const char* name) {
     if (kFrameStats && gPhaseLevel >= 1) switchPhase(name, phaseNow());
 }

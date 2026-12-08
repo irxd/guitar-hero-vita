@@ -415,6 +415,7 @@ struct Mp3Index {
     std::vector<drmp3_seek_point> points;
 };
 std::string gCacheDir;  // "" : no files, memory only
+bool gPeriodicLogs = false;  // setPeriodicLogs
 SDL_Mutex* gMp3Lock = nullptr;
 std::map<std::string, Mp3Index> gMp3Indexes;
 constexpr char kMp3IndexMagic[8] = {'G', 'H', 'V', 'M', 'P', '3', 'I', '1'};
@@ -557,7 +558,7 @@ public:
         decodedFrames_ += uint64_t(frames);
         if (decodedFrames_ >= uint64_t(rate_) * 10) {
             const double audioS = double(decodedFrames_) / rate_;
-            SDL_Log("ch audio: %u stems, decode %.1f ms per s of audio", unsigned(stems_.size()), double(decodeNs_) / 1e6 / audioS);
+            if (gPeriodicLogs) SDL_Log("ch audio: %u stems, decode %.1f ms per s of audio", unsigned(stems_.size()), double(decodeNs_) / 1e6 / audioS);
             decodeNs_ = 0, decodedFrames_ = 0;
         }
     }
@@ -859,6 +860,8 @@ IniInfo parseIni(const std::string& text) {
     }
     return ini;
 }
+
+void setPeriodicLogs(bool on) { gPeriodicLogs = on; }
 
 void setCacheDir(const std::string& dir) {
     if (!gMp3Lock) gMp3Lock = SDL_CreateMutex();
