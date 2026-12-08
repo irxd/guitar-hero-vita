@@ -110,7 +110,7 @@ What plays behind the notes, the first that applies:
 A `video_vita.mp4` that cannot be played (a damaged file) shows the stage, not the picture.
 
 Not supported: drums, bass and vocals parts (they stay in the mix), open notes (left out; tap notes
-play as hammer-ons). Not tested yet with large song libraries: tell us how yours does.
+play as hammer-ons), lyrics (not shown yet; planned for a later version). Not tested yet with large song libraries: tell us how yours does.
 
 ## Performance
 
