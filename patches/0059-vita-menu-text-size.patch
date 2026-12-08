@@ -1,0 +1,205 @@
+diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
+index e9cb7a4..b292f32 100644
+--- a/gd-game-01/engine/src/ui/select_panels.cpp
++++ b/gd-game-01/engine/src/ui/select_panels.cpp
+@@ -4,6 +4,7 @@
+ // Modified by irxd on 2026-11-11: PS Vita: Max FPS 30 (default, steady) or 60, paced by vitaGL's vblank interval.
+ // Modified by irxd on 2026-11-11: PS Vita: Performance Mode (30 FPS, 60 FPS, Notes Only) and the Crowd setting.
+ // Modified by irxd on 2026-11-12: PS Vita: Enhanced Settings without the settings the Vita cannot use; Shake for Whammy shown.
++// Modified by irxd on 2026-12-08: PS Vita: Enhanced Settings text a little larger (it is shown at 960 x 544).
+ // Modified by irxd on 2026-11-12: PS Vita: Button Layout setting.
+ // Modified by irxd on 2026-11-15: PS Vita: Rear Touch Strum setting.
+ // Modified by irxd on 2026-11-15: PS Vita: Shake for Whammy's help names both sticks.
+@@ -1571,8 +1572,17 @@ private:
+     }
+     std::array<float, 4> faded(std::array<float, 4> c) const { return c[3] *= fade_, c; }
+     void text(const char* font, const std::string& s, float x, float y, float h, const std::array<float, 4>& c, uint32_t align) {
+-        host_.drawText(font, s, x, y, h, faded(c), align);
++        host_.drawText(font, s, x, y, vt(h), faded(c), align);
+     }
++    float textW(const char* font, const std::string& s, float h) { return host_.textWidth(font, s, vt(h)); }
++#if defined(__vita__)  // vita text scale
++    // PS Vita: the 1280 x 720 menu is shown at 960 x 544, where its small text
++    // is hard to read; text under 30 units is drawn (and measured) 15% larger.
++    static float vt(float h) { return h < 30 ? h * 1.15f : h; }
++#else
++    static float vt(float h) { return h; }
++#endif
++
+ 
+     // -- drawing helpers (menu units, 1280 x 720)
+     void quad(float x0, float y0, float x1, float y1, const std::array<float, 4>& c) {
+@@ -1725,9 +1735,9 @@ private:
+         // A long name next to a dropdown is drawn smaller to fit before it.
+         float nameH = 23;
+         if ((it.kind == Kind::Choice && !isToggle(it)) || it.kind == Kind::Slider)
+-            if (float w = host_.textWidth("impactor.font", it.name, 23), room = kDdX0 - kNameX - 14; w > room) nameH = 23 * room / w;
++            if (float w = textW("impactor.font", it.name, 23), room = kDdX0 - kNameX - 14; w > room) nameH = 23 * room / w;
+         text("impactor.font", it.name, kNameX + o, cy + 1, nameH, nameC, 0x21);
+-        if (!it.ready) warning(kNameX + o + host_.textWidth("impactor.font", it.name, 23) + 10, cy);
++        if (!it.ready) warning(kNameX + o + textW("impactor.font", it.name, 23) + 10, cy);
+         const std::array<float, 4> ctrl = locked ? kDim : f ? kFocused : kNormal;
+         const Kind shown = isToggle(it) ? Kind::Check : it.kind;
+         switch (shown) {
+@@ -2012,7 +2022,7 @@ private:
+         auto flush = [&] {
+             if (word.empty()) return;
+             std::string next = line.empty() ? word : line + " " + word;
+-            if (!line.empty() && host_.textWidth("impactor.font", next, h) > width) out.push_back(line), line = word;
++            if (!line.empty() && textW("impactor.font", next, h) > width) out.push_back(line), line = word;
+             else line = next;
+             word.clear();
+         };
+diff --git a/gd-game-01/engine/src/ui/gamepad_panel.cpp b/gd-game-01/engine/src/ui/gamepad_panel.cpp
+index 37ef216..be4f849 100644
+--- a/gd-game-01/engine/src/ui/gamepad_panel.cpp
++++ b/gd-game-01/engine/src/ui/gamepad_panel.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-08: PS Vita: Gamepads text larger, mapping rows taller (it is shown at 960 x 544).
+ #include "ui/gamepad_panel.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -188,7 +189,12 @@ private:
+     static constexpr float kLeftX0 = 40, kLeftX1 = 520, kBoxTop = 62, kBoxH = 124, kBoxGap = 8;
+     static constexpr float kRightX0 = 540, kRightX1 = 1240, kRightY0 = 20, kRightY1 = 642;
+     static constexpr float kBottomY0 = 598, kBottomY1 = 634, kDdRow = 28;
+-    static constexpr float kRowH = 24, kRowsTop = 88, kRowsBottom = 586, kNameX = 566, kSlot1X0 = 830, kSlot2X0 = 1030, kSlotW = 190;
++#if defined(__vita__)  // vita text scale
++    static constexpr float kRowH = 30;  // PS Vita: rows for its larger text
++#else
++    static constexpr float kRowH = 24;
++#endif
++    static constexpr float kRowsTop = 88, kRowsBottom = 586, kNameX = 566, kSlot1X0 = 830, kSlot2X0 = 1030, kSlotW = 190;
+     static constexpr std::array<float, 4> kTitle{0.95f, 0.95f, 0.95f, 1}, kFocused{1, 0.86f, 0.2f, 1},
+         kNormal{0.85f, 0.85f, 0.88f, 1}, kDim{0.5f, 0.5f, 0.55f, 1}, kAccent{1, 0.55f, 0.15f, 1}, kOn{0.3f, 1, 0.35f, 1},
+         kWarn{1, 0.78f, 0.1f, 1};
+@@ -472,15 +478,18 @@ private:
+         text("impactor.font", !available ? "NOT IN THIS GAME" : on ? (p == 0 ? "ALWAYS ON" : "ON") : "OFF", (tx0 + tx1) * 0.5f + o,
+              ty1 - 13, 13, on ? kOn : kDim, 0x22);
+         if (!available) {
+-            text("impactor.font", "Guitar Hero has 2 players: players 3 and 4", x0 + 166 + o, y0 + 34, 16, kDim, 0x21);
+-            text("impactor.font", "are not available in this game.", x0 + 166 + o, y0 + 56, 16, kDim, 0x21);
++            const float room = kLeftX1 - (x0 + 166) - 12;
++            text("impactor.font", "Guitar Hero has 2 players: players 3 and 4", x0 + 166 + o, y0 + 34, 16, kDim, 0x21, room);
++            text("impactor.font", "are not available in this game.", x0 + 166 + o, y0 + 56, 16, kDim, 0x21, room);
+             warning(x0 + 166 + o, y0 + 96);
+             text("impactor.font", "Not available", x0 + 194 + o, y0 + 97, 16, kWarn, 0x21);
+             return;
+         }
+         const std::array<float, 4> lab = on && !locked ? kNormal : kDim;
+-        text("impactor.font", "Instrument", x0 + 166 + o, y0 + 25, 19, lab, 0x21);
+-        text("impactor.font", "Bind to:", x0 + 166 + o, y0 + 63, 19, lab, 0x21);
++        float lx0, ly0, lx1, ly1;  // the label's room: up to the drop-down
++        rect({Field::Instrument, p}, lx0, ly0, lx1, ly1);
++        text("impactor.font", "Instrument", x0 + 166 + o, y0 + 25, 19, lab, 0x21, lx0 - (x0 + 166) - 8);
++        text("impactor.font", "Bind to:", x0 + 166 + o, y0 + 63, 19, lab, 0x21, lx0 - (x0 + 166) - 8);
+         for (Field f : {Field::Instrument, Field::BindTo}) {
+             float fx0, fy0, fx1, fy1;
+             rect({f, p}, fx0, fy0, fx1, fy1);
+@@ -515,7 +524,7 @@ private:
+         if (editPlayer_ < 0) {
+             text("rokk.font", "INPUTS MAPPING", (kRightX0 + kRightX1) * 0.5f + o, 300, 46, kDim, 0x22);
+             text("impactor.font", "Choose \"Customize inputs\" on a player to see and change its buttons.", (kRightX0 + kRightX1) * 0.5f + o,
+-                 352, 18, kDim, 0x22);
++                 352, 18, kDim, 0x22, kRightX1 - kRightX0 - 40);
+             text("impactor.font", "Report for bug reports: " + fit(input_->reportPath(), 14, 480), (kRightX0 + kRightX1) * 0.5f + o, 612,
+                  14, kDim, 0x22);
+             return;
+@@ -639,8 +648,8 @@ private:
+     void sound(const char* seq) { host_.sendTo("synth", "play_sequence", {Value::symbol(seq)}); }
+     // Shortened with "..." to `width` at line height `h`.
+     std::string fit(std::string s, float h, float width) {
+-        if (host_.textWidth("impactor.font", s, h) <= width) return s;
+-        while (s.size() > 1 && host_.textWidth("impactor.font", s + "...", h) > width) s.pop_back();
++        if (host_.textWidth("impactor.font", s, vt(h)) <= width) return s;
++        while (s.size() > 1 && host_.textWidth("impactor.font", s + "...", vt(h)) > width) s.pop_back();
+         return s + "...";
+     }
+     void updateTransition() {
+@@ -654,9 +663,22 @@ private:
+         if (phase == 1) offset_ = (back ? 1.0f : -1.0f) * e * kScreenW * 0.6f, fade_ = 1 - e;
+     }
+     std::array<float, 4> faded(std::array<float, 4> c) const { return c[3] *= fade_, c; }
+-    void text(const char* font, const std::string& s, float x, float y, float h, const std::array<float, 4>& c, uint32_t align) {
+-        host_.drawText(font, s, x, y, h, faded(c), align);
+-    }
++    // maxW (> 0): the text is made smaller where it would be wider (the Vita's larger text).
++    void text(const char* font, const std::string& s, float x, float y, float h, const std::array<float, 4>& c, uint32_t align,
++              float maxW = 0) {
++        float th = vt(h);
++        if (maxW > 0)
++            if (float w = host_.textWidth(font, s, th); w > maxW) th *= maxW / w;
++        host_.drawText(font, s, x, y, th, faded(c), align);
++    }
++#if defined(__vita__)  // vita text scale
++    // PS Vita: the 1280 x 720 menu is shown at 960 x 544, where its small text
++    // is hard to read; text under 30 units is drawn (and measured) 30% larger.
++    static float vt(float h) { return h < 30 ? h * 1.3f : h; }
++#else
++    static float vt(float h) { return h; }
++#endif
++
+     void quad(float x0, float y0, float x1, float y1, const std::array<float, 4>& c) {
+         auto f = faded(c);
+         const uint8_t r = uint8_t(f[0] * 255), g = uint8_t(f[1] * 255), bl = uint8_t(f[2] * 255), a = uint8_t(f[3] * 255);
+diff --git a/gd-game-01/engine/src/ui/custom_songs_panel.cpp b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+index 72d9de1..11dfdd8 100644
+--- a/gd-game-01/engine/src/ui/custom_songs_panel.cpp
++++ b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-12-08: PS Vita: the overlay opens again on the song last chosen in it (view, folder, cursor).
++// Modified by irxd on 2026-12-08: PS Vita: Custom Songs text larger, rows taller (it is shown at 960 x 544).
+ // The "Custom songs" overlay for GH1 (owner §7). See custom_songs_panel.h.
+ #include "ui/custom_songs_panel.h"
+ 
+@@ -19,7 +20,11 @@
+ 
+ namespace {
+ constexpr float kScreenW = 1280, kScreenH = 720;
++#if defined(__vita__)  // vita text scale
++constexpr float kRowH = 40;  // PS Vita: rows for its larger text
++#else
+ constexpr float kRowH = 32;
++#endif
+ // GH1 menu buttons (UiSystem::Button): Up 12, Right 13, Down 14, Left 15.
+ constexpr int kUp = 12, kRight = 13, kDown = 14, kLeft = 15;
+ using Color = std::array<float, 4>;
+@@ -246,7 +251,11 @@ private:
+         const float markRight = scrollX_ - 16 + o;
+         for (int r = 0; r < int(rows_.size()); ++r) {
+             const float ry = listTop_ + float(r) * kRowH - scroll_;
++#if defined(__vita__)  // vita text scale
++            if (ry < listTop_ - kRowH * 0.5f || ry + kRowH > listBottom_ + kRowH * 0.5f) continue;  // no row over the tabs or the hint line
++#else
+             if (ry + kRowH < listTop_ || ry > listBottom_) continue;
++#endif
+             const Row& row = rows_[size_t(r)];
+             const bool cur = r == cursor_;
+             if (cur) quad(bx0 + 10, ry + 1, scrollX_ - 6 + o, ry + kRowH - 1, kBar);
+@@ -289,11 +298,19 @@ private:
+     }
+     Color faded(Color c) const { return c[3] *= fade_, c; }
+     void text(const char* font, const std::string& s, float x, float y, float h, const Color& c, uint32_t align) {
+-        host_.drawText(font, s, x, y, h, faded(c), align);
++        host_.drawText(font, s, x, y, vt(h), faded(c), align);
+     }
++#if defined(__vita__)  // vita text scale
++    // PS Vita: the 1280 x 720 menu is shown at 960 x 544, where its small text
++    // is hard to read; text under 30 units is drawn (and measured) 30% larger.
++    static float vt(float h) { return h < 30 ? h * 1.3f : h; }
++#else
++    static float vt(float h) { return h; }
++#endif
++
+     std::string fit(const char* font, std::string s, float h, float width) {
+-        if (host_.textWidth(font, s, h) <= width) return s;
+-        while (s.size() > 1 && host_.textWidth(font, s + "...", h) > width) s.pop_back();
++        if (host_.textWidth(font, s, vt(h)) <= width) return s;
++        while (s.size() > 1 && host_.textWidth(font, s + "...", vt(h)) > width) s.pop_back();
+         return s + "...";
+     }
+     void quad(float x0, float y0, float x1, float y1, const Color& c) {
