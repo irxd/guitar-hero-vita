@@ -1,10 +1,10 @@
 diff --git a/gd-game-01/engine/src/audio/crowd_audio.h b/gd-game-01/engine/src/audio/crowd_audio.h
 --- a/gd-game-01/engine/src/audio/crowd_audio.h
 +++ b/gd-game-01/engine/src/audio/crowd_audio.h
-@@ -1,11 +1,17 @@
+@@ -1,11 +1,22 @@
  // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
  // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
-+// Modified by irxd on 2026-12-08: PS Vita: the venue's crowd streams are read once when the song loads, not on every excitement change.
++// Modified by irxd on 2026-12-08: PS Vita: crowd streams read once at song load and started on a worker thread, not on the game thread.
  #pragma once
  
  #include <array>
@@ -12,23 +12,51 @@ diff --git a/gd-game-01/engine/src/audio/crowd_audio.h b/gd-game-01/engine/src/a
  #include <string>
  #include <utility>
 +#if defined(__vita__)
++#include <deque>
++#include <memory>
 +#include <vector>
++
++#include <SDL3/SDL_mutex.h>
++#include <SDL3/SDL_thread.h>
 +
 +#include "data/bytes.h"
 +#endif
  
  class GameData;
  class Mixer;
-@@ -47,4 +53,11 @@
+@@ -16,6 +27,9 @@
+ class CrowdAudio {
+ public:
+     CrowdAudio(Mixer& mixer, const GameData& data);
++#if defined(__vita__)
++    ~CrowdAudio();
++#endif
+ 
+     // Reads the venue's sound config; also gives its bank path ("venues/basement/basement").
+     void setVenue(const std::string& venue);
+@@ -47,4 +61,24 @@
      float levelVol_ = 0, globalVol_ = 1;
      int excitement_ = 2;
      bool enabled_ = true;
 +#if defined(__vita__)
-+    // PS Vita: each excitement change read its whole .vgs from the disc image
-+    // on the game thread (20-100 ms frozen frames in play). setVenue reads
-+    // the intro and level streams once; play() copies the cached bytes.
++    // PS Vita: a crowd change read the level's whole .vgs from the disc image
++    // (60-115 ms), then copied, parsed and handed it to the mixer, whose lock
++    // waits for the audio thread (another 10-30 ms), all on the game thread:
++    // frozen frames in play each time the excitement changed. setVenue now
++    // reads the intro and level streams once, and every mixer call of this
++    // class runs, in order, on a worker. playing_, levelVol_ and globalVol_
++    // belong to the worker; setVenue waits for it to be idle.
 +    std::string streamPath(const std::string& file) const;
++    void post(std::function<void()> fn);
++    void drain();
 +    std::vector<std::pair<std::string, Bytes>> cache_;
++    static int workerMain(void* self);
++    SDL_Thread* worker_ = nullptr;  // SDL's: the Vita build links no pthread, so std::thread / std::mutex are not used
++    SDL_Mutex* queueMutex_ = nullptr;
++    SDL_Condition* queueCv_ = nullptr;
++    SDL_Condition* idleCv_ = nullptr;
++    std::deque<std::function<void()>> queue_;
++    bool busy_ = false, quit_ = false;
 +#endif
  };
 diff --git a/gd-game-01/engine/src/audio/crowd_audio.cpp b/gd-game-01/engine/src/audio/crowd_audio.cpp
@@ -37,11 +65,91 @@ diff --git a/gd-game-01/engine/src/audio/crowd_audio.cpp b/gd-game-01/engine/src
 @@ -1,5 +1,6 @@
  // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
  // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
-+// Modified by irxd on 2026-12-08: PS Vita: the venue's crowd streams are read once when the song loads, not on every excitement change.
++// Modified by irxd on 2026-12-08: PS Vita: crowd streams read once at song load and started on a worker thread, not on the game thread.
  #include "audio/crowd_audio.h"
  
  #include <SDL3/SDL.h>
-@@ -43,11 +44,58 @@
+@@ -8,9 +9,78 @@
+ #include "data/dta.h"
+ #include "data/game_data.h"
+ 
+-CrowdAudio::CrowdAudio(Mixer& mixer, const GameData& data) : mixer_(mixer), data_(data) {}
++CrowdAudio::CrowdAudio(Mixer& mixer, const GameData& data) : mixer_(mixer), data_(data) {
++#if defined(__vita__)
++    queueMutex_ = SDL_CreateMutex();
++    queueCv_ = SDL_CreateCondition();
++    idleCv_ = SDL_CreateCondition();
++    worker_ = SDL_CreateThread(&CrowdAudio::workerMain, "ghvita crowd audio", this);
++    if (!worker_) SDL_Log("vita: crowd audio worker not started (%s); crowd changes run on the game thread", SDL_GetError());
++#endif
++}
++
++#if defined(__vita__)
++CrowdAudio::~CrowdAudio() {
++    if (worker_) {
++        SDL_LockMutex(queueMutex_);
++        quit_ = true;
++        SDL_SignalCondition(queueCv_);
++        SDL_UnlockMutex(queueMutex_);
++        SDL_WaitThread(worker_, nullptr);
++    }
++    SDL_DestroyCondition(idleCv_);
++    SDL_DestroyCondition(queueCv_);
++    SDL_DestroyMutex(queueMutex_);
++}
++
++int CrowdAudio::workerMain(void* self) {
++    auto* c = static_cast<CrowdAudio*>(self);
++    SDL_LockMutex(c->queueMutex_);
++    for (;;) {
++        while (!c->quit_ && c->queue_.empty()) SDL_WaitCondition(c->queueCv_, c->queueMutex_);
++        if (c->queue_.empty()) break;  // quit, with nothing left to run
++        auto fn = std::move(c->queue_.front());
++        c->queue_.pop_front();
++        c->busy_ = true;
++        SDL_UnlockMutex(c->queueMutex_);
++        fn();
++        SDL_LockMutex(c->queueMutex_);
++        c->busy_ = false;
++        if (c->queue_.empty()) SDL_BroadcastCondition(c->idleCv_);
++    }
++    SDL_UnlockMutex(c->queueMutex_);
++    return 0;
++}
++
++void CrowdAudio::post(std::function<void()> fn) {
++    if (!worker_) {
++        fn();
++        return;
++    }
++    SDL_LockMutex(queueMutex_);
++    queue_.push_back(std::move(fn));
++    SDL_SignalCondition(queueCv_);
++    SDL_UnlockMutex(queueMutex_);
++}
++
++void CrowdAudio::drain() {
++    if (!worker_) return;
++    SDL_LockMutex(queueMutex_);
++    while (!queue_.empty() || busy_) SDL_WaitCondition(idleCv_, queueMutex_);
++    SDL_UnlockMutex(queueMutex_);
++}
++
++std::string CrowdAudio::streamPath(const std::string& file) const {
++    std::string path = "venues/" + venue_ + "/streams/" + file + ".vgs";
++    if (!data_.exists(path)) path = "venues/" + venue_ + "/streams/gen/" + file + ".vgs";
++    return data_.exists(path) ? path : std::string();
++}
++#endif
+ 
+ void CrowdAudio::setVenue(const std::string& venue) {
++#if defined(__vita__)
++    drain();  // the worker reads venue_ and cache_
++#endif
+     venue_ = venue;
+     bank_.clear();
+     intro_ = {};
+@@ -43,11 +113,68 @@
      } catch (const std::exception& ex) {
          SDL_Log("crowd audio %s: %s", venue.c_str(), ex.what());
      }
@@ -65,38 +173,96 @@ diff --git a/gd-game-01/engine/src/audio/crowd_audio.cpp b/gd-game-01/engine/src
 +    load(intro_.second);
 +    for (const auto& [vol, file] : levels_) load(file);
 +    if (!cache_.empty())
-+        SDL_Log("vita: crowd audio %s: %zu streams read ahead (%.1f MB, %.0f ms)", venue.c_str(), cache_.size(),
++        SDL_Log("vita: crowd audio %s: %d streams read ahead (%.1f MB, %.0f ms)", venue.c_str(), int(cache_.size()),
 +                double(total) / 1048576.0, double(SDL_GetTicksNS() - t0) / 1e6);
 +#endif
  }
  
-+#if defined(__vita__)
-+std::string CrowdAudio::streamPath(const std::string& file) const {
-+    std::string path = "venues/" + venue_ + "/streams/" + file + ".vgs";
-+    if (!data_.exists(path)) path = "venues/" + venue_ + "/streams/gen/" + file + ".vgs";
-+    return data_.exists(path) ? path : std::string();
-+}
-+#endif
-+
  // A looping stereo stream, ch0 left and ch1 right.
  void CrowdAudio::play(float volume, const std::string& file) {
      if (file.empty() || !enabled_) return;
 +#if defined(__vita__)
-+    for (const auto& [f, bytes] : cache_)
-+        if (f == file) {
-+            try {
-+                auto vgs = std::make_unique<VgsStream>(Bytes(bytes));
-+                std::vector<Mixer::Track> tracks(size_t(vgs->channels()));
-+                for (size_t c = 0; c < tracks.size(); ++c) tracks[c].pan = tracks.size() == 2 ? (c == 0 ? -1.0f : 1.0f) : 0.0f;
-+                mixer_.playStream(Mixer::kCrowd, std::move(vgs), std::move(tracks), 0, 0, true, 0, volume * globalVol_ * fx());
-+                playing_ = file;
-+                levelVol_ = volume;
-+            } catch (const std::exception& ex) {
-+                SDL_Log("crowd audio %s: %s", file.c_str(), ex.what());
-+            }
++    // A cached stream is copied on the worker; any other (wingame) is read
++    // here, on the game thread, as before: the disc image is not read from
++    // two threads.
++    const Bytes* cached = nullptr;
++    for (const auto& [f, b] : cache_)
++        if (f == file) cached = &b;
++    auto read = std::make_shared<Bytes>();
++    if (!cached) {
++        const std::string path = streamPath(file);
++        if (path.empty()) {
++            SDL_Log("crowd audio: no %s in venues/%s/streams", file.c_str(), venue_.c_str());
 +            return;
 +        }
-+#endif
++        try {
++            *read = data_.read(path);
++        } catch (const std::exception& ex) {
++            SDL_Log("crowd audio %s: %s", path.c_str(), ex.what());
++            return;
++        }
++    }
++    post([this, volume, file, cached, read, f = fx()] {
++        try {
++            auto vgs = std::make_unique<VgsStream>(cached ? Bytes(*cached) : std::move(*read));
++            std::vector<Mixer::Track> tracks(size_t(vgs->channels()));
++            for (size_t c = 0; c < tracks.size(); ++c) tracks[c].pan = tracks.size() == 2 ? (c == 0 ? -1.0f : 1.0f) : 0.0f;
++            mixer_.playStream(Mixer::kCrowd, std::move(vgs), std::move(tracks), 0, 0, true, 0, volume * globalVol_ * f);
++            playing_ = file;
++            levelVol_ = volume;
++        } catch (const std::exception& ex) {
++            SDL_Log("crowd audio %s: %s", file.c_str(), ex.what());
++        }
++    });
++#else
      std::string path = "venues/" + venue_ + "/streams/" + file + ".vgs";
      if (!data_.exists(path)) path = "venues/" + venue_ + "/streams/gen/" + file + ".vgs";
      if (!data_.exists(path)) {
+@@ -64,6 +191,7 @@
+     } catch (const std::exception& ex) {
+         SDL_Log("crowd audio %s: %s", path.c_str(), ex.what());
+     }
++#endif
+ }
+ 
+ void CrowdAudio::playIntro() { play(intro_.first, intro_.second); }
+@@ -79,18 +207,39 @@
+ void CrowdAudio::playStream(float volume, const std::string& file) { play(volume, file); }
+ 
+ void CrowdAudio::turnOff() {
++#if defined(__vita__)
++    post([this] {
++        mixer_.stopStream(Mixer::kCrowd, 0);
++        playing_.clear();
++    });
++#else
+     mixer_.stopStream(Mixer::kCrowd, 0);
+     playing_.clear();
++#endif
+ }
+ 
+ void CrowdAudio::setPaused(bool paused) {
++#if defined(__vita__)
++    post([this, paused, f = fx()] {
++        if (!paused) mixer_.setStreamVolume(Mixer::kCrowd, levelVol_ * globalVol_ * f);
++        mixer_.setStreamPaused(Mixer::kCrowd, paused);
++    });
++#else
+     if (!paused) mixer_.setStreamVolume(Mixer::kCrowd, levelVol_ * globalVol_ * fx());
+     mixer_.setStreamPaused(Mixer::kCrowd, paused);
++#endif
+ }
+ 
+ void CrowdAudio::setVolume(float v) {
++#if defined(__vita__)
++    post([this, v, f = fx()] {
++        globalVol_ = v;
++        mixer_.setStreamVolume(Mixer::kCrowd, levelVol_ * globalVol_ * f);
++    });
++#else
+     globalVol_ = v;
+     mixer_.setStreamVolume(Mixer::kCrowd, levelVol_ * globalVol_ * fx());
++#endif
+ }
+ 
+ void CrowdAudio::setEnabled(bool on) {
