@@ -58,10 +58,15 @@
 // newlib heap for the game's own allocations. vitaGL takes its memory from
 // separate pools (CDRAM first, then RAM above the threshold set at init).
 // 192 MB ran out in the quick play character preview (hardware,
-// 2026-11-10); 256 MB with extended memory mode (ATTRIBUTE2=12 in the SFO,
-// vita/CMakeLists.txt). [verify] tune with the memory reports in ghvita.log.
+// 2026-11-10, before paletted textures); extended memory mode (ATTRIBUTE2=12
+// in the SFO, vita/CMakeLists.txt) gives the room. 224 MB since 2026-12-08:
+// vitaGL's RAM pool is the main RAM left after this heap (less a 16 MB
+// threshold), and with the menus' panels loaded a venue song found it empty
+// (free VRAM 0, RAM 0 at "song ready", an 8 s frame after). 256 MB left the
+// pool ~37 MB; menus + a venue song peak at ~160 MB of heap (the old 229 MB
+// peak was --song's next song with the venue kept, test path only).
 extern "C" {
-int _newlib_heap_size_user = 256 * 1024 * 1024;
+int _newlib_heap_size_user = 224 * 1024 * 1024;
 // vitaGL internals (gxm.c, pinned vitaGL e1473ff; tools/build-vitagl.sh): its
 // garbage collector's semaphores, [0] push (run a cycle), [1] pull (free
 // slots), used by vita::flushGpuFrees. Recheck on a vitaGL update.
