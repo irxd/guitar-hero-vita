@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+// Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+//
+// PS Vita: Clone Hero song folders as GH1 songs (issue #5, proof of concept).
+//
+// The player drops Clone Hero song folders under ux0:data/ghvita/songs/
+// (packs of folders allowed); each folder with a song.ini, a notes.mid or
+// notes.chart and Ogg Vorbis stems becomes a song in upstream's Custom Songs
+// overlay (the yellow fret on the quick play song list), one folder per pack.
+// They go through upstream's additive-songs path (game/foreign_songs.h),
+// implemented for the Vita in foreign_songs_vita.cpp.
+//
+// Only the guitar part (PART GUITAR / *Single) is played: GH1 has one
+// instrument. Clone Hero features GH1 does not have are mapped: tap notes play
+// as HOPOs, open notes are dropped (logged with their count). Not read yet:
+// .opus / .mp3 audio, .sng packages, video, lyrics.
+//
+// Everything a reader needs is in the SongInfo (audioPath = the song's
+// folder, midiPath = its chart file), so the main thread and the preview
+// worker share no state.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "data/midi.h"
+#include "data/vgs.h"  // PcmSource
+#include "game/chart.h"
+#include "game/song_db.h"
+
+namespace ch {
+
+// song.ini's [song] section, the keys the port reads.
+struct IniInfo {
+    std::string name, artist, charter;
+    double previewStartMs = -1;  // preview_start_time; -1: not given
+    double songLengthMs = 0;     // song_length
+    double delayMs = 0;          // delay: the chart comes this much later than the audio
+    int hopoFrequency = 0;       // hopo_frequency, in ticks; 0: not given
+    bool eighthNoteHopo = false;  // eighthnote_hopo
+    int sustainCutoff = 0;       // sustain_cutoff_threshold, in ticks; 0: not given
+    int diffGuitar = -2;         // diff_guitar; -1: the song has no guitar part; -2: not given
+};
+IniInfo parseIni(const std::string& text);
+
+// The stems a song folder may hold, as file base names (Clone Hero's names).
+// The guitar stem is first: its two channels are the ones muted on a miss.
+const std::vector<std::string>& stemNames();
+
+// Every song under `root` (recursively, packs of folders allowed). Songs
+// directly in `root` are labelled "Custom Songs", the others by their
+// top-level folder (the pack). Logs what it skips and why.
+std::vector<SongInfo> scan(const std::string& root);
+
+// The playable song (charts, tempo, beats) of a scanned song. Throws
+// std::runtime_error when the chart cannot be used.
+Song loadSong(const SongInfo& info);
+
+// The same from a chart's text / a parsed MIDI file (also for the desktop
+// check, vita/tests/ch_songs_check.cpp).
+Song songFromChart(const std::string& chartText, const IniInfo& ini);
+Song songFromMidi(const MidiFile& midi, const IniInfo& ini);
+
+// The song's stems mixed as one PcmSource: two channels per stem of
+// stemNames() present at scan time (mono doubled, beyond two dropped), in
+// the order of SongInfo::pans / cores. Null when no stem opens.
+std::unique_ptr<PcmSource> openAudio(const SongInfo& info);
+
+}  // namespace ch

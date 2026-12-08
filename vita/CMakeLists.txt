@@ -78,10 +78,19 @@ set(GD01_SOURCES
 list(TRANSFORM GD01_SOURCES PREPEND "${GD01_SRC}/")
 
 add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp src/glsl_es100.cpp src/texture_palette.cpp src/movie_worker.cpp src/preview_loader.cpp src/mpeg2_neon.cpp
-  # Stubs for gd01 1.1.16 features the Vita build leaves out (logged when reached):
-  # Custom Songs (game/foreign_songs.cpp: gd-engine-core game readers) and
-  # CHD images (gd-engine-core platform + libchdr).
-  src/foreign_songs_stub.cpp src/chd_stub.cpp)
+  # Custom Songs (gd01 1.1.16): Clone Hero song folders on the Vita, in place of
+  # game/foreign_songs.cpp (other games' discs, gd-engine-core readers).
+  src/foreign_songs_vita.cpp src/ch_songs.cpp
+  # Stub for a gd01 1.1.16 feature the Vita build leaves out (logged when
+  # reached): CHD images (gd-engine-core platform + libchdr).
+  src/chd_stub.cpp)
+# stb_vorbis (public domain / MIT; upstream's copy) for the Clone Hero songs'
+# Ogg stems, compiled on its own: third-party code, its warnings off as upstream does.
+set(GD01_STB_VORBIS_DIR "${GDCORE}/gh2/src/third_party/stb_vorbis")
+add_library(ghvita_stb_vorbis STATIC ${GD01_STB_VORBIS_DIR}/stb_vorbis.c)
+target_compile_options(ghvita_stb_vorbis PRIVATE -w -O2)
+target_link_libraries(ghvita PRIVATE ghvita_stb_vorbis)
+target_include_directories(ghvita PRIVATE ${GD01_STB_VORBIS_DIR})
 # SDL calls the Vita layer (src/vita_platform.cpp) takes over, so the
 # upstream sources stay unmodified.
 foreach(sym SDL_CreateWindow SDL_GL_CreateContext SDL_GL_DestroyContext SDL_GL_MakeCurrent

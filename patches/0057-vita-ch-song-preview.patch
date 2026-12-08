@@ -1,0 +1,35 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+index 8d61dc7..39454ef 100644
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -25,6 +25,7 @@
+ // Modified by irxd on 2026-11-20: PS Vita: in a song only Start pauses (Circle's Back no longer does).
+ // Modified by irxd on 2026-11-24: PS Vita: a retry frees the old venue's GPU memory before the new venue loads.
+ // Modified by irxd on 2026-12-08: PS Vita: Sharper Text & Sprites and the FPS counter stay off by default (upstream 1.1.16 fleet defaults left out).
++// Modified by irxd on 2026-12-08: PS Vita: song previews of Clone Hero songs stream their stems on the preview worker.
+ #include "app.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -1846,6 +1847,22 @@ void App::songPreview(const std::string& id) {
+     const std::string path = it->audioPath;
+     const double startMs = it->previewStartMs, endMs = it->previewEndMs > 0 ? it->previewEndMs + 1000 : 0;
+     GameData* data = data_.get();
++    if (it->foreign()) {
++        // A Clone Hero song (vita/src/foreign_songs_vita.cpp) streams its
++        // stems: the worker opens them and seeks to the preview, as the
++        // mixer's seek will (then free: the stems are already there).
++        const SongInfo info = *it;
++        const ForeignLibrary* lib = &foreignLib_;
++        vitaPreviewTicket_ = vitaPreviews_->request(
++            [info, lib, startMs] {
++                auto vgs = std::make_unique<VgsStream>(openForeignAudioSource(*lib, info, 0));
++                vgs->seek(uint64_t(int64_t(startMs * double(vgs->sampleRate()) / 1000.0)));
++                return vgs;
++            },
++            id);
++        previewing_ = true;
++        return;
++    }
+     vitaPreviewTicket_ = vitaPreviews_->request(
+         [data, path, startMs, endMs] {
+             auto read = [data, &path](uint64_t offset, uint8_t* dst, size_t n) { return data->readRange(path, offset, dst, n); };

@@ -96,6 +96,7 @@ platforms build exactly as upstream.
 | 2026-12-08 | `0050-vita-start-only-pause.patch` | `gd-game-01/engine/src/app.cpp` | Same change in its own `__vita__` block (the block it sat in was 0040's) |
 | 2026-12-08 | `0055-vita-fleet-defaults.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: two of upstream 1.1.16's new defaults left out: Sharper Text & Sprites (`sharp_ui`) stays off (the Vita hides the setting; upscaled menu textures cost video memory), and the FPS counter is off on a fresh install (user's call; still in Enhanced Settings) |
 | 2026-12-08 | `0056-vita-manual-calibration.patch` | `gd-game-01/engine/src/ui/select_panels.cpp` | PS Vita: Enhanced Settings > Controls gets Audio Delay and Video Delay sliders under Reset Calibration, to set the calibration by hand (-300 to 500 ms, 1 ms steps; issue #4) |
+| 2026-12-08 | `0057-vita-ch-song-preview.patch` | `gd-game-01/engine/src/app.cpp` | PS Vita: the song preview of a Custom Song (a Clone Hero folder) streams its stems on the preview worker, seeked there to the preview start |
 | 2026-11-14 | 0008, 0009, 0015, 0016, 0017, 0018, 0019, 0020 | (rename) | Comments say `ghvita.log` instead of `gd01.log`; the environment variables `GD01_VITA_CULL`, `GD01_VITA_SEED` and `GD01_VITA_MERGE` are now `GHVITA_CULL`, `GHVITA_SEED` and `GHVITA_MERGE`. No change in behaviour |
 | 2026-11-11 | `0020-vita-async-song-preview.patch` (updated) | `gd-game-01/engine/src/data/iso9660.h`, `gd-game-01/engine/src/data/iso9660.cpp`, `gd-game-01/engine/src/data/vgs.cpp` | PS Vita: `RandomFile::read` uses `sceIoPread` (positional, 4 MB pieces) instead of fseek + fread: ~3x faster disc reads, safe from the preview thread without a lock |
 
@@ -121,14 +122,16 @@ platforms build exactly as upstream.
 | 2026-11-10 | `README.md`, `CLAUDE.md`, `docs/port-plan.md` | Project documentation |
 | 2026-11-15 | `tools/release-vita.sh`, `docs/releases/` | Release build: a clean VPK build plus the full source it was built from (our tree, the patched upstream engine, the generated SPIR-V headers, vitaGL's source), release notes and checksums in `dist/` |
 | 2026-11-15 | `vita/CMakeLists.txt` (updated) | The port's own version (0.1.0, `GHVITA_VERSION`) apart from gd01's (read from upstream's CMakeLists.txt, `GD01_VERSION`); title ID `GHVT00001` |
-| 2026-12-08 | `vita/src/foreign_songs_stub.cpp` | Custom Songs left out on the Vita: no foreign songs, loud log if reached (replaces upstream's `game/foreign_songs.cpp`, which needs gd-engine-core's game readers) |
+| 2026-12-08 | `vita/src/foreign_songs_vita.cpp` (first as `foreign_songs_stub.cpp`) | Upstream's Custom Songs API (`game/foreign_songs.h`) on the Vita, in place of `game/foreign_songs.cpp` (other games' discs through gd-engine-core readers, which the Vita build does not compile): lists Clone Hero song folders from `ux0:data/ghvita/songs/` instead (issue #5) |
+| 2026-12-08 | `vita/src/ch_songs.h`, `vita/src/ch_songs.cpp` | Clone Hero song folders as GH1 songs: folder scan (packs as overlay folders), `song.ini`, `notes.chart` and `notes.mid` (PART GUITAR) into GH1 charts, Ogg Vorbis stems mixed with upstream's copy of stb_vorbis |
+| 2026-12-08 | `vita/tests/ch_songs_check.cpp`, `tools/ch-songs-check.sh` | Desktop check of the Clone Hero reader |
 | 2026-12-08 | `vita/src/chd_stub.cpp` | CHD images left out on the Vita: `isChdSignature` and a `RandomAccessFile::open` that logs and fails (upstream's needs gd-engine-core platform and libchdr) |
-| 2026-12-08 | `vita/CMakeLists.txt` (updated) | gd01 1.1.16: `ui/custom_songs_panel.cpp`, the two stubs, gd-engine-core platform headers |
+| 2026-12-08 | `vita/CMakeLists.txt` (updated) | gd01 1.1.16: `ui/custom_songs_panel.cpp`, the CHD stub, gd-engine-core platform headers; the Clone Hero reader and stb_vorbis (`gd-engine-core/gh2/src/third_party/stb_vorbis`, public domain / MIT) |
 
 ## Vita-only differences in behaviour
 
 - No Vulkan upscalers (FSR / DLSS), no HDR, no MIDI input, no launcher.
-- No Custom Songs (songs from other Guitar Hero / Rock Band discs) and no CHD disc images: use an .iso (gd01 1.1.16 features the Vita build leaves out).
+- Custom Songs are Clone Hero song folders put in `ux0:data/ghvita/songs/` (guitar part, Ogg audio), not songs from other Guitar Hero / Rock Band discs. No CHD disc images: use an .iso.
 - Audio Delay and Video Delay can be set by hand in Enhanced Settings (patch 0056).
 - Audio plays through the local (SDL) backend; Sharper Text & Sprites stays off; the FPS counter is off on a fresh install.
 - Enhanced Settings defaults as in patch 0001; the Enhanced Settings screen has no venue backdrop.
