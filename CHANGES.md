@@ -125,6 +125,8 @@ platforms build exactly as upstream.
 | 2026-12-08 | `vita/src/foreign_songs_vita.cpp` (first as `foreign_songs_stub.cpp`) | Upstream's Custom Songs API (`game/foreign_songs.h`) on the Vita, in place of `game/foreign_songs.cpp` (other games' discs through gd-engine-core readers, which the Vita build does not compile): lists Clone Hero song folders from `ux0:data/ghvita/songs/` instead (issue #5) |
 | 2026-12-08 | `vita/src/ch_songs.h`, `vita/src/ch_songs.cpp` | Clone Hero song folders as GH1 songs: folder scan (packs as overlay folders), `song.ini`, `notes.chart` and `notes.mid` (PART GUITAR) into GH1 charts, Ogg Vorbis stems mixed with upstream's copy of stb_vorbis |
 | 2026-12-08 | `vita/tests/ch_songs_check.cpp`, `tools/ch-songs-check.sh` | Desktop check of the Clone Hero reader |
+| 2026-12-08 | `vita/src/ch_songs.cpp` (updated), `vita/CMakeLists.txt`, `tools/setup-vitasdk.sh` | Opus stems through opusfile, opus and libogg (vdpm; BSD); a missing difficulty plays the nearest chart the song has |
+| 2026-12-08 | `tools/push-songs.sh` | Copies Clone Hero song folders to the Vita over vitacompanion's FTP |
 | 2026-12-08 | `vita/src/chd_stub.cpp` | CHD images left out on the Vita: `isChdSignature` and a `RandomAccessFile::open` that logs and fails (upstream's needs gd-engine-core platform and libchdr) |
 | 2026-12-08 | `vita/CMakeLists.txt` (updated) | gd01 1.1.16: `ui/custom_songs_panel.cpp`, the CHD stub, gd-engine-core platform headers; the Clone Hero reader and stb_vorbis (`gd-engine-core/gh2/src/third_party/stb_vorbis`, public domain / MIT) |
 

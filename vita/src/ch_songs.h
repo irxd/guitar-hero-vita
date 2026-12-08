@@ -5,7 +5,7 @@
 //
 // The player drops Clone Hero song folders under ux0:data/ghvita/songs/
 // (packs of folders allowed); each folder with a song.ini, a notes.mid or
-// notes.chart and Ogg Vorbis stems becomes a song in upstream's Custom Songs
+// notes.chart and Ogg Vorbis or Opus stems becomes a song in upstream's Custom Songs
 // overlay (the yellow fret on the quick play song list), one folder per pack.
 // They go through upstream's additive-songs path (game/foreign_songs.h),
 // implemented for the Vita in foreign_songs_vita.cpp.
@@ -13,7 +13,7 @@
 // Only the guitar part (PART GUITAR / *Single) is played: GH1 has one
 // instrument. Clone Hero features GH1 does not have are mapped: tap notes play
 // as HOPOs, open notes are dropped (logged with their count). Not read yet:
-// .opus / .mp3 audio, .sng packages, video, lyrics.
+// .mp3 / .wav audio, .sng packages, video, lyrics.
 //
 // Everything a reader needs is in the SongInfo (audioPath = the song's
 // folder, midiPath = its chart file), so the main thread and the preview

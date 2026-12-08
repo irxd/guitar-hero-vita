@@ -26,6 +26,7 @@ PACKAGES=(
     zlib
     taihen
     kubridge
+    libogg opus opusfile  # Opus stems of Clone Hero songs (vita/src/ch_songs.cpp)
 )
 
 mkdir -p "$WORK"

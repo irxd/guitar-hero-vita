@@ -6,6 +6,10 @@
 // open notes, Star Power, sustains, the end), song.ini, and the folder scan
 // (packs, labels, stem layout). Run by tools/ch-songs-check.sh.
 #include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <chrono>
 
 #include <cmath>
 #include <cstdio>
@@ -78,7 +82,9 @@ void chartCheck() {
     check(x.gems[5].hopo && x.gems[5].frets == 0x10, ".chart: a tap note plays as a HOPO");
     check(x.phrases.size() == 1 && x.phrases[0].firstGem == 0 && x.phrases[0].lastGem == 3, ".chart: Star Power over gems 0-3");
     check(near(s.endMs, 4000), ".chart: the end event at 4000 ms");
-    check(s.charts[0].gems.size() == 1 && s.charts[1].gems.empty(), ".chart: easy has its gem, medium none");
+    check(s.charts[0].gems.size() == 1, ".chart: easy has its own gem");
+    check(s.charts[1].gems.size() == 1 && s.charts[2].gems.size() == 6,
+          ".chart: missing medium plays easy, missing hard plays expert (the nearest chart the song has)");
     check(!s.beats.empty() && s.beats[0].measure && near(s.beats[1].ms, 500), ".chart: beat lines every 500 ms");
 }
 
@@ -146,7 +152,7 @@ void scanCheck(const std::string& root) {
     writeFile(r + "Two/notes.chart", kChart);
     writeFile(r + "Two/Guitar.ogg", "x");
     writeFile(r + "Two/song.ogg", "x");
-    writeFile(r + "Two/drums.opus", "x");
+    writeFile(r + "Two/drums.mp3", "x");
     mkdir((r + "NoAudio").c_str(), 0777);
     writeFile(r + "NoAudio/song.ini", "[song]\nname = Silent\n");
     writeFile(r + "NoAudio/notes.chart", kChart);
@@ -164,6 +170,40 @@ void scanCheck(const std::string& root) {
     check(ch::openAudio(one) == nullptr, "scan: a stem that is not Ogg does not open");
 }
 
+// A real song folder (given on the command line, read only): scanned
+// through a link in the scratch root, its chart loaded and 10 s of its audio
+// decoded from the middle, timed.
+void realSong(const std::string& root, const std::string& folder) {
+    const std::string r = root + "/real/";
+    mkdir(r.c_str(), 0777);
+    const std::string link = r + "song";
+    unlink(link.c_str());
+    if (symlink(folder.c_str(), link.c_str()) != 0) return check(false, ("real: link " + folder).c_str());
+    const std::vector<SongInfo> songs = ch::scan(r);
+    check(songs.size() == 1, ("real: scanned " + folder).c_str());
+    if (songs.size() != 1) return;
+    const SongInfo& s = songs[0];
+    const Song song = ch::loadSong(s);
+    check(!song.charts[3].gems.empty(), ("real: " + s.name + " has expert notes").c_str());
+    auto audio = ch::openAudio(s);
+    check(audio != nullptr, ("real: " + s.name + " audio opens").c_str());
+    if (!audio) return;
+    const int rate = audio->sampleRate(), channels = audio->channels(), n = rate * 10;
+    std::vector<std::vector<float>> bufs(static_cast<size_t>(channels), std::vector<float>(static_cast<size_t>(n)));
+    std::vector<float*> ptr;
+    for (auto& b : bufs) ptr.push_back(b.data());
+    audio->seek(audio->lengthFrames() / 2);
+    const auto t0 = std::chrono::steady_clock::now();
+    audio->decode(ptr.data(), n);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    float peak = 0;
+    for (const auto& b : bufs)
+        for (float v : b) peak = std::max(peak, std::fabs(v));
+    std::printf("     %s - %s: %d Hz, %d channels, %.1f s long, %.0f ms song end; 10 s decoded in %.1f ms, peak %.2f\n",
+                s.artist.c_str(), s.name.c_str(), rate, channels, double(audio->lengthFrames()) / rate, double(song.endMs), ms, peak);
+    check(peak > 0.01f, ("real: " + s.name + " decodes sound").c_str());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -171,6 +211,7 @@ int main(int argc, char** argv) {
     midiCheck();
     iniCheck();
     scanCheck(argc > 1 ? argv[1] : "/tmp/ch_songs_check");
+    for (int i = 2; i < argc; ++i) realSong(argv[1], argv[i]);
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "all passed", failures);
     return failures ? 1 : 0;
 }

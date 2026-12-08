@@ -1,43 +1,67 @@
 #!/usr/bin/env bash
 # Copies Clone Hero song folders to the Vita's ux0:data/ghvita/songs/ over
-# vitacompanion's FTP server (port 1337, see tools/vita-loop.sh), keeping the
-# folder tree (a pack folder becomes a folder in the Custom Songs overlay).
-# Warns about songs the port skips: no song.ini / notes file, no .ogg audio
-# (.opus / .mp3 are not read yet), .sng packages. Song files never go in git.
+# vitacompanion's FTP server (port 1337, see tools/vita-loop.sh).
 #
-# Usage (from PowerShell; the folder holds song folders or pack folders):
-#   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/tools/push-songs.sh "/mnt/c/Users/me/Downloads/ch songs"
+# Each argument is either one song folder (it holds song.ini: uploaded as
+# songs/<its name>/) or a folder of song / pack folders (its tree is kept: a
+# pack folder becomes a folder in the Custom Songs overlay). Warns about songs
+# the port skips: no notes file, no .ogg / .opus audio (.mp3 / .wav are not
+# read yet), .sng packages. Song files never go in git.
+#
+# Usage (from PowerShell):
+#   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/tools/push-songs.sh \
+#       "/mnt/c/Users/me/Downloads/Some Song" "/mnt/c/Users/me/Downloads/ch packs"
 set -euo pipefail
 
-SRC="${1:?usage: VITA_IP=<ip> push-songs.sh <folder of song folders>}"
-IP="${VITA_IP:?set VITA_IP to the Vita's address (Settings > Network > Wi-Fi)}"
+[ $# -gt 0 ] || { echo "usage: VITA_IP=<ip> push-songs.sh <song folder or folder of songs>..." >&2; exit 2; }
+IP="${VITA_IP:?set VITA_IP to the Vita IP address (Settings > Network > Wi-Fi)}"
 FTP="ftp://$IP:${VITA_FTP_PORT:-1337}"
 DEST="ux0:/data/ghvita/songs"
-[ -d "$SRC" ] || { echo "not a folder: $SRC" >&2; exit 2; }
 
 curl -s --connect-timeout 5 --ftp-method nocwd --list-only "$FTP/ux0:/data/" -o /dev/null ||
     { echo "no FTP answer at $FTP: is vitacompanion running on the Vita?" >&2; exit 1; }
 
-echo "== checking songs in $SRC"
-ok=0
-while IFS= read -r ini; do
-    dir="$(dirname "$ini")"
-    name="${dir#"$SRC"}"
-    if ! ls "$dir" | grep -qiE '^notes\.(chart|mid)$'; then echo "   skip (no notes.chart / notes.mid): $name"; continue; fi
-    if ! ls "$dir" | grep -qiE '\.ogg$'; then echo "   skip (no .ogg audio; .opus / .mp3 not read yet): $name"; continue; fi
-    ok=$((ok + 1))
-done < <(find "$SRC" -iname song.ini)
-find "$SRC" -iname '*.sng' | sed 's|^|   skip (.sng package, not read yet): |'
-echo "   $ok song(s) the port can play"
+check_songs() {  # $1: a folder; reports each song.ini folder under it
+    local ini dir
+    while IFS= read -r ini; do
+        dir="$(dirname "$ini")"
+        if ! ls "$dir" | grep -qiE '^notes\.(chart|mid)$'; then echo "   skip (no notes.chart / notes.mid): $dir"; continue; fi
+        if ! ls "$dir" | grep -qiE '\.(ogg|opus)$'; then echo "   skip (no .ogg / .opus audio; .mp3 / .wav not read yet): $dir"; continue; fi
+        echo "   ok: $dir"
+    done < <(find "$1" -iname song.ini)
+    find "$1" -iname '*.sng' | sed 's|^|   skip (.sng package, not read yet): |'
+}
 
-echo "== uploading to $DEST"
+urlpath() {  # percent-encodes a remote path for curl's URL (song folders have spaces, brackets...)
+    local LC_ALL=C s="$1" out="" c i  # bytes: UTF-8 names encode byte by byte
+    for ((i = 0; i < ${#s}; i++)); do
+        c="${s:i:1}"
+        case "$c" in [a-zA-Z0-9/._~:-]) out+="$c" ;; *) out+="$(printf '%%%02X' "'$c")" ;; esac
+    done
+    printf '%s' "$out"
+}
+
+upload_tree() {  # $1: local folder, $2: remote folder (made, with every subfolder)
+    local d f n=0
+    curl -s -Q "MKD $2" "$FTP/" -o /dev/null || true
+    while IFS= read -r d; do curl -s -Q "MKD $2/${d#./}" "$FTP/" -o /dev/null || true; done < <(cd "$1" && find . -mindepth 1 -type d | sort)
+    while IFS= read -r f; do
+        curl -sS --ftp-method nocwd -T "$1/${f#./}" "$FTP/$(urlpath "$2/${f#./}")"
+        n=$((n + 1))
+    done < <(cd "$1" && find . -type f ! -iname '*.sng' | sort)
+    echo "   uploaded $n file(s) to $2"
+}
+
 curl -s -Q "MKD $DEST" "$FTP/" -o /dev/null || true
-(cd "$SRC" && find . -mindepth 1 -type d | sort) | while IFS= read -r d; do
-    curl -s -Q "MKD $DEST/${d#./}" "$FTP/" -o /dev/null || true
+for src in "$@"; do
+    src="${src%/}"
+    [ -d "$src" ] || { echo "not a folder: $src" >&2; exit 2; }
+    echo "== $src"
+    check_songs "$src"
+    if ls "$src" | grep -qix 'song.ini'; then
+        upload_tree "$src" "$DEST/$(basename "$src")"
+    else
+        upload_tree "$src" "$DEST"
+    fi
 done
-n=0
-while IFS= read -r f; do
-    curl -sS --ftp-method nocwd -T "$SRC/${f#./}" "$FTP/$DEST/${f#./}"
-    n=$((n + 1))
-done < <(cd "$SRC" && find . -type f ! -iname '*.sng' | sort)
-echo "   uploaded $n file(s); restart the game to see them in Custom Songs"
+echo "restart the game to see them in Custom Songs (the yellow fret on the quick play song list)"

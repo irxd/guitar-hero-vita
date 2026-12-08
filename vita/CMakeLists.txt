@@ -91,6 +91,10 @@ add_library(ghvita_stb_vorbis STATIC ${GD01_STB_VORBIS_DIR}/stb_vorbis.c)
 target_compile_options(ghvita_stb_vorbis PRIVATE -w -O2)
 target_link_libraries(ghvita PRIVATE ghvita_stb_vorbis)
 target_include_directories(ghvita PRIVATE ${GD01_STB_VORBIS_DIR})
+# Opus stems (most current Clone Hero charts): opusfile, opus and libogg from
+# vdpm (BSD; tools/setup-vitasdk.sh installs them).
+target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
+target_link_libraries(ghvita PRIVATE opusfile opus ogg)
 # SDL calls the Vita layer (src/vita_platform.cpp) takes over, so the
 # upstream sources stay unmodified.
 foreach(sym SDL_CreateWindow SDL_GL_CreateContext SDL_GL_DestroyContext SDL_GL_MakeCurrent

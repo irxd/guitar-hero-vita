@@ -26,6 +26,9 @@
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
 
+// Opus stems: opusfile (vdpm opusfile, opus, libogg; BSD).
+#include <opusfile.h>
+
 namespace ch {
 namespace {
 
@@ -197,6 +200,24 @@ Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
         gems += int(chart.gems.size());
     }
     if (gems == 0) throw std::runtime_error("no guitar notes");
+    // A difficulty the chart lacks (many charts are Expert only) plays the
+    // nearest one it has (the harder on a tie): Clone Hero hides it instead,
+    // but GH1's difficulty screen offers all four.
+    std::array<bool, kDifficultyCount> has{};
+    for (int d = 0; d < kDifficultyCount; ++d) has[size_t(d)] = !song.charts[size_t(d)].gems.empty();
+    for (int d = 0; d < kDifficultyCount; ++d) {
+        if (has[size_t(d)]) continue;
+        for (int k = 1; k < kDifficultyCount; ++k) {
+            const int pick = d + k < kDifficultyCount && has[size_t(d + k)] ? d + k
+                             : d - k >= 0 && has[size_t(d - k)]              ? d - k
+                                                                            : -1;
+            if (pick < 0) continue;
+            song.charts[size_t(d)] = song.charts[size_t(pick)];
+            static const char* const kNames[] = {"easy", "medium", "hard", "expert"};
+            SDL_Log("ch: %s: no %s chart; it plays %s", what, kNames[d], kNames[pick]);
+            break;
+        }
+    }
     song.endMs = rc.endTick > lastTick ? float(ms(rc.endTick)) : float(ms(lastTick)) + 2000.0f;
     const int beatsTo = std::max(lastTick, rc.endTick) + 4 * res;
     for (int tick = 0; tick <= beatsTo; tick += res) {
@@ -357,49 +378,36 @@ RawChart parseMidiChart(const MidiFile& midi, const MidiTrack& guitar) {
 
 // --- audio ------------------------------------------------------------------
 
-// The song's stems mixed in fixed pairs of channels (see ch_songs.h).
+// opusfile reading a stdio FILE (with our larger buffer), as its own
+// op_fopen does but without reopening the file.
+int opusRead(void* f, unsigned char* ptr, int n) {
+    const size_t got = std::fread(ptr, 1, size_t(n), static_cast<std::FILE*>(f));
+    return got == 0 && std::ferror(static_cast<std::FILE*>(f)) ? -1 : int(got);
+}
+int opusSeek(void* f, opus_int64 offset, int whence) { return fseeko(static_cast<std::FILE*>(f), off_t(offset), whence); }
+opus_int64 opusTell(void* f) { return opus_int64(ftello(static_cast<std::FILE*>(f))); }
+int opusClose(void* f) { return std::fclose(static_cast<std::FILE*>(f)); }
+constexpr OpusFileCallbacks kOpusFileCallbacks = {opusRead, opusSeek, opusTell, opusClose};
+
+// The song's stems mixed in fixed pairs of channels (see ch_songs.h); each
+// stem is Ogg Vorbis (stb_vorbis) or Opus (opusfile, always 48 kHz).
 class StemSource final : public PcmSource {
 public:
     StemSource(const std::string& folder, const std::vector<std::string>& files) {
         for (const std::string& file : files) {
             Stem s;
             s.name = file;
-            int err = 0;
-            // A 64 KB stdio buffer: the default one would read the memory card
-            // in many small pieces from the audio thread.
-            if (std::FILE* f = file.empty() ? nullptr : std::fopen((folder + file).c_str(), "rb")) {
-                std::setvbuf(f, nullptr, _IOFBF, 64 * 1024);
-                s.v = stb_vorbis_open_file(f, 1, &err, nullptr);  // closes `f` when it fails or is closed
-            } else {
-                err = -1;
-            }
-            if (!s.v) {
-                SDL_Log("ch: %s%s: cannot decode (stb_vorbis error %d); silent", folder.c_str(), file.c_str(), err);
-            } else {
-                const stb_vorbis_info vi = stb_vorbis_get_info(s.v);
-                if (rate_ == 0) rate_ = int(vi.sample_rate);
-                if (int(vi.sample_rate) != rate_) {
-                    SDL_Log("ch: %s%s: %u Hz, the song is %d Hz; silent", folder.c_str(), file.c_str(), vi.sample_rate, rate_);
-                    stb_vorbis_close(s.v);
-                    s.v = nullptr;
-                } else {
-                    s.channels = vi.channels;
-                    s.length = stb_vorbis_stream_length_in_samples(s.v);
-                    length_ = std::max<uint64_t>(length_, s.length);
-                    if (vi.channels > 2) SDL_Log("ch: %s%s: %d channels; only the first two play", folder.c_str(), file.c_str(), vi.channels);
-                }
-            }
+            if (!file.empty()) open(folder, s);
             stems_.push_back(s);
         }
         if (rate_ == 0) rate_ = 44100;
     }
     ~StemSource() override {
-        for (Stem& s : stems_)
-            if (s.v) stb_vorbis_close(s.v);
+        for (Stem& s : stems_) close(s);
     }
     bool any() const {
         for (const Stem& s : stems_)
-            if (s.v) return true;
+            if (s.open()) return true;
         return false;
     }
     int channels() const override { return 2 * int(stems_.size()); }
@@ -412,10 +420,12 @@ public:
             float* left = out[2 * i];
             float* right = out[2 * i + 1];
             int got = 0;
-            if (s.v) {
+            if (s.vorbis) {
                 float* bufs[2] = {left, right};
-                got = stb_vorbis_get_samples_float(s.v, std::min(s.channels, 2), bufs, frames);
+                got = stb_vorbis_get_samples_float(s.vorbis, std::min(s.channels, 2), bufs, frames);
                 if (s.channels == 1) std::memcpy(right, left, sizeof(float) * size_t(got));
+            } else if (s.opus) {
+                got = decodeOpus(s, left, right, frames);
             }
             std::fill(left + got, left + frames, 0.0f);
             std::fill(right + got, right + frames, 0.0f);
@@ -432,33 +442,109 @@ public:
     }
     void seek(uint64_t frame) override {
         if (frame == pos_) return;  // already there (the preview worker seeks ahead)
-        for (Stem& s : stems_)
-            if (s.v) stb_vorbis_seek(s.v, unsigned(std::min<uint64_t>(frame, s.length)));
+        for (Stem& s : stems_) {
+            const uint64_t f = std::min<uint64_t>(frame, s.length);
+            if (s.vorbis) stb_vorbis_seek(s.vorbis, unsigned(f));
+            else if (s.opus) op_pcm_seek(s.opus, ogg_int64_t(f));
+        }
         pos_ = frame;
     }
 
 private:
     struct Stem {
         std::string name;
-        stb_vorbis* v = nullptr;
+        stb_vorbis* vorbis = nullptr;
+        OggOpusFile* opus = nullptr;
         int channels = 0;
         uint64_t length = 0;
+        bool open() const { return vorbis || opus; }
     };
+
+    void open(const std::string& folder, Stem& s) {
+        const std::string path = folder + s.name;
+        // A 64 KB stdio buffer: the default one would read the memory card
+        // in many small pieces from the audio thread.
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) {
+            SDL_Log("ch: %s: cannot open; silent", path.c_str());
+            return;
+        }
+        std::setvbuf(f, nullptr, _IOFBF, 64 * 1024);
+        int err = 0, rate = 0;
+        const std::string name = lower(s.name);
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".opus") == 0) {
+            s.opus = op_open_callbacks(f, &kOpusFileCallbacks, nullptr, 0, &err);  // owns `f` once open
+            if (!s.opus) {
+                std::fclose(f);
+                SDL_Log("ch: %s: cannot decode (opusfile error %d); silent", path.c_str(), err);
+                return;
+            }
+            rate = 48000;
+            s.channels = op_channel_count(s.opus, -1);
+            const ogg_int64_t total = op_pcm_total(s.opus, -1);
+            s.length = total > 0 ? uint64_t(total) : 0;
+        } else {
+            s.vorbis = stb_vorbis_open_file(f, 1, &err, nullptr);  // closes `f` when it fails or is closed
+            if (!s.vorbis) {
+                SDL_Log("ch: %s: cannot decode (stb_vorbis error %d); silent", path.c_str(), err);
+                return;
+            }
+            const stb_vorbis_info vi = stb_vorbis_get_info(s.vorbis);
+            rate = int(vi.sample_rate);
+            s.channels = vi.channels;
+            s.length = stb_vorbis_stream_length_in_samples(s.vorbis);
+        }
+        if (rate_ == 0) rate_ = rate;
+        if (rate != rate_) {
+            SDL_Log("ch: %s: %d Hz, the song is %d Hz; silent", path.c_str(), rate, rate_);
+            close(s);
+            return;
+        }
+        length_ = std::max<uint64_t>(length_, s.length);
+        if (s.channels > 2) SDL_Log("ch: %s: %d channels; only the first two play", path.c_str(), s.channels);
+    }
+
+    static void close(Stem& s) {
+        if (s.vorbis) stb_vorbis_close(s.vorbis);
+        if (s.opus) op_free(s.opus);
+        s.vorbis = nullptr, s.opus = nullptr;
+    }
+
+    // Up to `frames` frames of an Opus stem into left / right; the count.
+    int decodeOpus(Stem& s, float* left, float* right, int frames) {
+        const int ch = std::max(1, s.channels);
+        if (interleaved_.size() < size_t(frames) * size_t(ch)) interleaved_.resize(size_t(frames) * size_t(ch));
+        int got = 0;
+        while (got < frames) {
+            const int n = op_read_float(s.opus, interleaved_.data(), (frames - got) * ch, nullptr);
+            if (n == OP_HOLE) continue;  // a gap in the stream: skip it
+            if (n <= 0) break;           // the end, or an error
+            for (int i = 0; i < n; ++i) {
+                left[got + i] = interleaved_[size_t(i * ch)];
+                right[got + i] = interleaved_[size_t(i * ch + (ch > 1 ? 1 : 0))];
+            }
+            got += n;
+        }
+        return got;
+    }
+
     std::vector<Stem> stems_;
+    std::vector<float> interleaved_;
     int rate_ = 0;
     uint64_t length_ = 0, pos_ = 0;
     uint64_t decodeNs_ = 0, decodedFrames_ = 0;
 };
 
-// The stem files of a folder, in stemNames() order: "<stem>.ogg".
+// The stem files of a folder, in stemNames() order: "<stem>.ogg", else "<stem>.opus".
 std::vector<std::string> stemFiles(const std::vector<std::string>& files, std::vector<std::string>* other) {
     std::map<std::string, std::string> byLower;
     for (const std::string& f : files) byLower[lower(f)] = f;
     std::vector<std::string> out;
     for (const std::string& stem : stemNames()) {
         if (auto it = byLower.find(stem + ".ogg"); it != byLower.end()) out.push_back(it->second);
+        else if (auto op = byLower.find(stem + ".opus"); op != byLower.end()) out.push_back(op->second);
         else if (other)
-            for (const char* ext : {".opus", ".mp3", ".wav"})
+            for (const char* ext : {".mp3", ".wav"})
                 if (byLower.count(stem + ext)) other->push_back(stem + ext);
     }
     return out;
@@ -485,11 +571,11 @@ void scanDir(const std::string& root, const std::string& rel, const std::string&
         std::vector<std::string> other;
         const std::vector<std::string> stems = stemFiles(files, &other);
         if (stems.empty()) {
-            SDL_Log("ch: skipped %s: no .ogg audio%s%s", dir.c_str(), other.empty() ? "" : " (not supported yet: ",
+            SDL_Log("ch: skipped %s: no .ogg / .opus audio%s%s", dir.c_str(), other.empty() ? "" : " (not supported yet: ",
                     other.empty() ? "" : (other[0] + ")").c_str());
             return;
         }
-        if (!other.empty()) SDL_Log("ch: %s: %u stem(s) not in .ogg left out (e.g. %s)", dir.c_str(), unsigned(other.size()), other[0].c_str());
+        if (!other.empty()) SDL_Log("ch: %s: %u stem(s) not in .ogg / .opus left out (e.g. %s)", dir.c_str(), unsigned(other.size()), other[0].c_str());
         std::string text;
         readFile(dir + byLower["song.ini"], text);
         const IniInfo ini = parseIni(text);
