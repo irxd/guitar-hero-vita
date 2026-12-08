@@ -1,0 +1,100 @@
+diff --git a/gd-game-01/engine/src/scene/character.h b/gd-game-01/engine/src/scene/character.h
+--- a/gd-game-01/engine/src/scene/character.h
++++ b/gd-game-01/engine/src/scene/character.h
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-11-11: PS Vita: index-based skeleton for blending, world update and servos (no per-frame string maps).
++// Modified by irxd on 2026-12-08: PS Vita: the arm IK's subtree updates walk the index skeleton (no per-bone string maps).
+ #pragma once
+ 
+ #include <array>
+diff --git a/gd-game-01/engine/src/scene/character.cpp b/gd-game-01/engine/src/scene/character.cpp
+--- a/gd-game-01/engine/src/scene/character.cpp
++++ b/gd-game-01/engine/src/scene/character.cpp
+@@ -3,6 +3,7 @@
+ // Modified by irxd on 2026-11-11: PS Vita: index-based skeleton for blending, world update and servos (no per-frame string maps).
+ // Modified by irxd on 2026-11-11: PS Vita: a character's consecutive skinned pieces drawn as merged meshes with a bone palette.
+ // Modified by irxd on 2026-11-12: PS Vita: each animation value's bone slot cached per clip (vitaBlendChain).
++// Modified by irxd on 2026-12-08: PS Vita: the arm IK's subtree updates walk the index skeleton (no per-bone string maps).
+ #include "scene/character.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -1004,6 +1005,38 @@
+     std::vector<int> touched;
+     // servos(): foreArm, foreTwist1, foreTwist2, hand, upperArm, upperTwist1, upperTwist2 (L, R).
+     Transformable* servo[2][7] = {};
++    // updateSubtree (the arm IK, 8 calls a frame): upstream recurses through
++    // children_ with string map lookups per bone, 1.3 ms a frame for the
++    // guitarist on the Vita (hardware 2026-12-08). Here: each root's subtree,
++    // parents before children, from the same parent links. The first
++    // kSubtreeChecks calls also run upstream's and compare bit for bit.
++    static constexpr int kSubtreeChecks = 16;
++    bool subtreeOk = true;
++    int subtreeChecks = kSubtreeChecks;
++    std::unordered_map<std::string, int> indexOfName;
++    std::vector<std::vector<int>> children, subtrees;
++    const std::vector<int>* subtreeOf(const std::string& name) {
++        auto it = indexOfName.find(name);
++        if (it == indexOfName.end()) return nullptr;
++        const int root = it->second;
++        if (children.empty()) {
++            children.resize(xf.size());
++            for (size_t i = 0; i < parent.size(); ++i)
++                if (parent[i] >= 0) children[size_t(parent[i])].push_back(int(i));
++            subtrees.resize(xf.size());
++        }
++        std::vector<int>& list = subtrees[size_t(root)];
++        if (list.empty()) {
++            std::vector<int> stack{root};
++            while (!stack.empty()) {
++                const int i = stack.back();
++                stack.pop_back();
++                list.push_back(i);
++                for (int c : children[size_t(i)]) stack.push_back(c);
++            }
++        }
++        return &list;
++    }
+ 
+     int slotFor(const std::string* bone) {
+         auto it = boneSlot.find(bone);
+@@ -1071,6 +1104,7 @@
+     for (auto& [name, o] : objects_) {
+         if (!o || !o->transformable()) return;
+         index[name] = int(sk.xf.size());
++        sk.indexOfName[name] = int(sk.xf.size());
+         sk.xf.push_back(o->transformable());
+     }
+     const int n = int(sk.xf.size());
+@@ -1330,6 +1364,30 @@
+ }
+ 
+ void Character::updateSubtree(const std::string& name) {
++#if defined(__vita__)
++    if (VitaSkeleton* sk = vitaSkeleton(); sk && sk->subtreeOk)
++        if (const std::vector<int>* list = sk->subtreeOf(name)) {
++            for (int i : *list) {
++                Transformable& t = *sk->xf[size_t(i)];
++                const int p = sk->parent[size_t(i)];
++                if (i == sk->fretSelf) t.world = t.local;
++                else t.world = compose(t.local, p >= 0 ? sk->xf[size_t(p)]->world : placement_);
++            }
++            if (sk->subtreeChecks > 0) {
++                const std::vector<Xfm> mine = sk->worlds();
++                sk->subtreeOk = false;
++                updateSubtree(name);  // upstream's
++                sk->subtreeOk = VitaSkeleton::same(sk->worlds(), mine);
++                if (!sk->subtreeOk)
++                    SDL_Log("vita: character %s: index subtree update of %s differs from upstream (upstream path)",
++                            model_.c_str(), name.c_str());
++                else if (--sk->subtreeChecks == 0)
++                    SDL_Log("vita: character %s: index subtree update matches upstream (%d calls)", model_.c_str(),
++                            VitaSkeleton::kSubtreeChecks);
++            }
++            return;
++        }
++#endif
+     auto it = objects_.find(name);
+     if (it == objects_.end()) return;
+     Transformable& t = *it->second->transformable();
