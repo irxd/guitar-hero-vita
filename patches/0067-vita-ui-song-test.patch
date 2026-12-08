@@ -1,0 +1,49 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -30,6 +30,7 @@
+ // Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
+ // Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+ // Modified by irxd on 2026-12-08: PS Vita: autoplay's player judges in guitar mode (in joypad mode autoplay missed notes).
++// Modified by irxd on 2026-12-08: PS Vita: GHVITA_UI_SONG starts a song from Quick Play as the menus do (measuring only).
+ #include "app.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -1077,6 +1078,10 @@
+             applyCheats();
+             loadBackdrop();  // Enhanced Settings' backdrop, ready before the menu opens
+             bool skipBoot = opt_.skipBoot || SDL_getenv("GD01_SKIP_BOOT");
++#if defined(__vita__)
++            const char* uiSong = std::getenv("GHVITA_UI_SONG");
++            if (uiSong) skipBoot = true;
++#endif
+             if (skipBoot && campaign_) {
+                 // Development path: straight to the main menu with the saved profiles
+                 // (a first profile "Rocker" when there are none) and autosave on.
+@@ -1093,6 +1098,26 @@
+                 const char* screen = SDL_getenv("GD01_SCREEN");  // dev aid: open this screen, e.g. credits
+                 if (!screen && !opt_.startScreen.empty()) screen = opt_.startScreen.c_str();
+                 ui_->gotoScreen(screen ? screen : "main");
++#if defined(__vita__)
++                // GHVITA_UI_SONG=<song id> (args.txt, measuring only): that song from
++                // Quick Play, as the menus start it (in-game UI, crowd audio), which
++                // a --song launch does not run; with --autoplay a hands-off run.
++                // GHVITA_UI_DIFF: difficulty 0-3 (default 3, expert).
++                if (uiSong) {
++                    auto it = std::find_if(songs_.begin(), songs_.end(), [&](const SongInfo& sg) { return sg.id == uiSong; });
++                    if (it == songs_.end()) {
++                        SDL_Log("vita: GHVITA_UI_SONG: no song %s", uiSong);
++                    } else {
++                        const char* diff = std::getenv("GHVITA_UI_DIFF");
++                        Interp& in = ui_->interp();
++                        in.send("game", "set_engine_song", {Value::integer(int(it - songs_.begin()))});
++                        in.send("game", "set_difficulty", {Value::integer(diff ? std::atoi(diff) : 3)});
++                        in.send("game", "set_quickplay", {Value::integer(1)});
++                        SDL_Log("vita: GHVITA_UI_SONG: %s from Quick Play", uiSong);
++                        ui_->gotoScreen("game");
++                    }
++                }
++#endif
+             } else {
+                 ui_->boot(false);
+             }
