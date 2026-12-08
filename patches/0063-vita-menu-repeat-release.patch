@@ -1,0 +1,102 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -27,6 +27,7 @@
+ // Modified by irxd on 2026-12-08: PS Vita: Sharper Text & Sprites and the FPS counter stay off by default (upstream 1.1.16 fleet defaults left out).
+ // Modified by irxd on 2026-12-08: PS Vita: song previews of Clone Hero songs stream their stems on the preview worker.
+ // Modified by irxd on 2026-12-08: PS Vita: a Clone Hero song's background video (video_vita.mp4) plays behind the highway, in place of the venue (not with Notes Only).
++// Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
+ // Modified by irxd on 2026-12-08: PS Vita: autoplay's player judges in guitar mode (in joypad mode autoplay missed notes).
+ #include "app.h"
+ 
+@@ -2587,6 +2588,20 @@
+     }
+     if (isFret(e.action)) heldFrets_ = e.down ? heldFrets_ | (1u << fretOf(e.action)) : heldFrets_ & ~(1u << fretOf(e.action));
+     if (e.action == Action::Strum) strumHeld_ = e.down;
++#if defined(__vita__)
++    // PS Vita: the menus repeat a held direction until its release reaches
++    // them, but in a song (Screen::Playing) buttons do not go to the menus: a
++    // direction pressed in a menu and let go once the game was playing would
++    // repeat on the next menu. The user saw the cursor move down by itself
++    // after a song (not reproduced; this is the one such path found), so a
++    // direction's release now ends the repeat on any screen.
++    if (!e.down && ui_ && (e.action == Action::Up || e.action == Action::Down || e.action == Action::Left || e.action == Action::Right))
++        ui_->releaseHeld(e.action == Action::Up     ? UiSystem::Up
++                         : e.action == Action::Down ? UiSystem::Down
++                         : e.action == Action::Left ? UiSystem::Left
++                                                    : UiSystem::Right,
++                         e.player);
++#endif
+     switch (screen_) {
+     case Screen::NeedData:
+         if (e.down && e.action == Action::Back) running_ = false;
+diff --git a/gd-game-01/engine/src/ui/ui_system.h b/gd-game-01/engine/src/ui/ui_system.h
+--- a/gd-game-01/engine/src/ui/ui_system.h
++++ b/gd-game-01/engine/src/ui/ui_system.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
+ #pragma once
+ 
+ #include <functional>
+@@ -194,6 +195,12 @@
+     // that a text entry takes as START (universal_mechanisms.md 1.1.2).
+     void setStartKey(bool on) { startKey_ = on; }
+     void buttonUp(int button, int player = 0);
++#if defined(__vita__)
++    // PS Vita: a held direction's release that the menus did not get (it came
++    // on a screen that does not pass buttons to them): the key repeat stops,
++    // no button_up is sent.
++    void releaseHeld(int button, int player);
++#endif
+     // game set_multiplayer (the face-off setup).
+     bool multiplayer() const override;
+     // PlayerConfig(p): the character and the guitar (skin) chosen.
+@@ -381,6 +388,9 @@
+         int button = -1;
+         float ms = 0;
+         bool repeating = false;
++#if defined(__vita__)
++        int repeats = 0;  // PS Vita: for the long-repeat log line
++#endif
+     };
+     std::array<HeldButton, 2> held_{};
+     void repeatHeld(float dtMs);
+diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
+--- a/gd-game-01/engine/src/ui/ui_system.cpp
++++ b/gd-game-01/engine/src/ui/ui_system.cpp
+@@ -2,6 +2,7 @@
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
+ // Modified by irxd on 2026-11-20: PS Vita: components a script disabled are enabled again when their screen is entered (store greyed out after an Easy career).
++// Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
+ // Modified by irxd on 2026-12-08: PS Vita: after a Custom Songs song (song end, pause menu) the game returns to Custom Songs, not the Quick Play list; back on that list, its own song is chosen again.
+ #include "ui/ui_system.h"
+ #include "ui/pc_strings.h"
+@@ -2775,6 +2776,12 @@
+         if (h.ms < wait) continue;
+         h.ms = h.repeating ? std::fmod(h.ms - wait, std::max(repeatMs, 1.0f)) : 0;
+         h.repeating = true;
++#if defined(__vita__)
++        // PS Vita: a direction repeating 4 s and more, logged once (the user
++        // saw the cursor move by itself after a song; not reproduced).
++        if (++h.repeats == int(4000 / std::max(repeatMs, 1.0f)))
++            SDL_Log("ui: menu direction %d held %d repeats on %s (player %d)", h.button, h.repeats, currentScreen().c_str(), int(p));
++#endif
+         route("button_down", {{"button", Value::integer(h.button)}, {"player_num", Value::integer(int(p))}});
+     }
+ }
+@@ -2810,6 +2817,12 @@
+     return -1;
+ }
+ 
++#if defined(__vita__)
++void UiSystem::releaseHeld(int button, int player) {
++    if (const int s = releasedHeldSlot(held_[0].button, held_[1].button, button, player); s >= 0) held_[size_t(s)] = {};
++}
++#endif
++
+ void UiSystem::buttonUp(int button, int player) {
+     if (const int s = releasedHeldSlot(held_[0].button, held_[1].button, button, player); s >= 0) held_[size_t(s)] = {};
+     if (phase_ != Phase::Idle) return;
