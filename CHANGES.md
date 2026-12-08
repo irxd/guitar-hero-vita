@@ -135,6 +135,7 @@ platforms build exactly as upstream.
 | 2026-12-08 | `tools/push-songs.sh` | Copies Clone Hero song folders to the Vita over vitacompanion's FTP |
 | 2026-12-08 | `vita/src/song_video.cpp`, `vita/src/song_video.h`, `vita/src/minimp4_impl.c`, `vita/CMakeLists.txt` | Clone Hero background videos: `video_vita.mp4` read with minimp4 and decoded by the Vita's hardware H.264 decoder (sceAvcdec) into vitaGL textures, following the song clock and `video_start_time` |
 | 2026-12-08 | `vita/third_party/minimp4/` | minimp4 (CC0), unmodified, revision 741a704 |
+| 2026-12-08 | `vita/src/vita_platform.cpp`, `vita/src/song_video.cpp` | vitaGL leaves 8 MB of physically contiguous memory for the H.264 decoder library (it needs 5.5 MB; with none left it failed with 0x80024302); the library is sized for the video |
 | 2026-12-08 | `vita/src/ch_songs.cpp`, `vita/src/ch_songs.h` | `song.ini`'s `video_start_time` read |
 | 2026-12-08 | `docs/formatter/` | The song formatter web page: converts Clone Hero background videos to `video_vita.mp4` in the browser (WebCodecs) and saves the song folders as a zip or into a folder |
 | 2026-12-08 | `tools/push-songs.sh` | Original background videos (`video.*`) left out; the formatter's `video_vita.mp4` is uploaded |

@@ -21,14 +21,19 @@
 #include "gl_thread.h"
 #include "minimp4.h"
 
-extern "C" int sceAvcdecDecodeFlush(SceAvcdecCtrl* decoder);  // in libSceVideodec_stub, not in its header
+// In libSceVideodec_stub, not in its header.
+extern "C" int sceAvcdecDecodeFlush(SceAvcdecCtrl* decoder);
+struct VideodecMemInfo {
+    uint32_t memSize;
+};
+extern "C" int sceVideodecQueryMemSize(SceVideodecType codec, const SceVideodecQueryInitInfoHwAvcdec* init, VideodecMemInfo* info);
 
 namespace vita {
 
 namespace {
 
 constexpr SceVideodecType kCodec = SCE_VIDEODEC_TYPE_HW_AVCDEC;
-constexpr unsigned kMaxW = 1280, kMaxH = 720;  // the decoder library's size, set once per video
+constexpr unsigned kMaxW = 1280, kMaxH = 720;  // the largest video the port opens
 constexpr unsigned kRefFrames = 4;             // the web formatter's encodes use fewer
 constexpr int kShown = 4;                      // buffers a shown picture rotates through
 constexpr int kScratch = kShown;               // the extra buffer for decoded, not shown, pictures
@@ -156,16 +161,22 @@ struct SongVideo::Impl {
     bool openDecoder() {
         const int mod = sceSysmoduleLoadModule(SCE_SYSMODULE_AVCDEC);
         if (mod < 0) SDL_Log("song video: AVC decoder module: 0x%08x (trying anyway)", unsigned(mod));
+        pitch = (width + 31) & ~31u, padH = (height + 15) & ~15u;
+        // The library sized for this video (its memory is physically
+        // contiguous: vita_platform.cpp keeps some out of vitaGL's pools).
         SceVideodecQueryInitInfoHwAvcdec init = {};
         init.size = sizeof(init);
-        init.horizontal = kMaxW, init.vertical = kMaxH;
+        init.horizontal = pitch, init.vertical = padH;
         init.numOfRefFrames = kRefFrames, init.numOfStreams = 1;
+        VideodecMemInfo need = {};
+        const int q = sceVideodecQueryMemSize(kCodec, &init, &need);
         if (int r = sceVideodecInitLibrary(kCodec, &init); r < 0) {
-            SDL_Log("song video: sceVideodecInitLibrary: 0x%08x", unsigned(r));
+            SDL_Log("song video: sceVideodecInitLibrary: 0x%08x (it needs %u KB of physically contiguous memory%s)", unsigned(r),
+                    unsigned(need.memSize >> 10), q < 0 ? ", size unknown" : "");
             return false;
         }
         library = true;
-        pitch = (width + 31) & ~31u, padH = (height + 15) & ~15u;
+        SDL_Log("song video: decoder library %ux%u, %u KB", pitch, padH, unsigned(need.memSize >> 10));
         SceAvcdecQueryDecoderInfo query = {pitch, padH, kRefFrames};
         SceAvcdecDecoderInfo mem = {};
         if (int r = sceAvcdecQueryDecoderMemSize(kCodec, &query, &mem); r < 0) {

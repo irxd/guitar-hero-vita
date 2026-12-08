@@ -77,6 +77,8 @@ constexpr const char* kLogPath = "ux0:data/ghvita/ghvita.log";
 constexpr const char* kArgsPath = "ux0:data/ghvita/args.txt";
 constexpr int kScreenWidth = 960, kScreenHeight = 544;
 constexpr int kVglRamThreshold = 16 * 1024 * 1024;
+constexpr int kVglPhycontReserve = 8 * 1024 * 1024;  // the H.264 decoder library (song videos): 5.5 MB at 640x368, 4 refs
+constexpr int kVglCdialogMem = 0x8C6000;  // vitaGL's SCE_KERNEL_MAX_MAIN_CDIALOG_MEM_SIZE (mem_utils.h, not exported)
 constexpr int kVglPurgeFreq = 4;  // vitaGL's FRAME_PURGE_FREQ (shared.h): frame slots of deferred frees
 
 bool gVglReady = false;
@@ -839,10 +841,16 @@ void initVitaGl() {
         vglSetupRenderTargetScenesNum(uint8_t(displayScenes > 0 ? displayScenes : 1), uint8_t(fboScenes > 0 ? fboScenes : 1));
     if (paramMb > 0) vglSetParamBufferSize(uint32_t(paramMb) << 20);
     SDL_Log("vita: GH Vita %s (gd01 %s)", GHVITA_VERSION, GD01_VERSION);
-    SDL_Log("vita: vglInitExtended(%dx%d, RAM threshold %d MB; scenes display %d, fbo %d; parameter buffer %s)", kScreenWidth,
-            kScreenHeight, kVglRamThreshold >> 20, displayScenes > 0 ? displayScenes : 1, fboScenes > 0 ? fboScenes : 1,
-            paramMb > 0 ? (std::to_string(paramMb) + " MB").c_str() : "default");
-    vglInitExtended(0, kScreenWidth, kScreenHeight, kVglRamThreshold, SCE_GXM_MULTISAMPLE_NONE);
+    // As vglInitExtended, but kVglPhycontReserve of the physically contiguous
+    // memory is left out of vitaGL's pools: the hardware H.264 decoder's
+    // library (Clone Hero song videos, song_video.cpp) allocates its own there
+    // (with none left: SCE_KERNEL_ERROR_NO_FREE_PHYSICAL_PAGE).
+    const int phycontMb = envInt("GHVITA_PHYCONT_RESERVE_MB", kVglPhycontReserve >> 20);
+    SDL_Log("vita: vglInitWithCustomThreshold(%dx%d, RAM threshold %d MB, phycont reserve %d MB; scenes display %d, fbo %d; parameter buffer %s)",
+            kScreenWidth, kScreenHeight, kVglRamThreshold >> 20, phycontMb, displayScenes > 0 ? displayScenes : 1,
+            fboScenes > 0 ? fboScenes : 1, paramMb > 0 ? (std::to_string(paramMb) + " MB").c_str() : "default");
+    vglInitWithCustomThreshold(0, kScreenWidth, kScreenHeight, kVglRamThreshold, 0, phycontMb << 20,
+                               kVglCdialogMem, SCE_GXM_MULTISAMPLE_NONE);
     gVglReady = true;
     // Test only: GHVITA_EAT_VRAM_MB=N (args.txt) keeps N MB of vitaGL's VRAM
     // allocated for the whole run, to reproduce a late career session's
