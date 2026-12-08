@@ -97,10 +97,17 @@ Since v0.3.0 the game plays Clone Hero song folders next to your disc's songs.
 
 Background videos: the Vita cannot play a song's `video.webm` as it is. Convert your song folders
 with the **[song formatter](https://irxd.github.io/guitar-hero-vita/formatter/)** first (Chrome or
-Edge on a PC; it runs in your browser and uploads nothing). It adds a small `video_vita.mp4`, and
-the song then plays it behind the notes instead of the stage. A `.sng` with a video comes out as a
-song folder. A song without a video shows its `background.png` / `.jpg`, if it has one. With
-Performance Mode set to Notes Only, neither is shown.
+Edge on a PC; it runs in your browser and uploads nothing). It adds a small `video_vita.mp4`. A
+`.sng` with a video comes out as a song folder.
+
+What plays behind the notes, the first that applies:
+
+1. Performance Mode set to Notes Only: nothing (black).
+2. The song folder has a `video_vita.mp4`: the video.
+3. The song has a `background.png` / `.jpg` (also inside a `.sng`): the picture.
+4. Otherwise: the stage, band and crowd, as with your disc's songs.
+
+A `video_vita.mp4` that cannot be played (a damaged file) shows the stage, not the picture.
 
 Not supported: drums, bass and vocals parts (they stay in the mix), open notes (left out; tap notes
 play as hammer-ons). Not tested yet with large song libraries: tell us how yours does.
