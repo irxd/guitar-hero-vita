@@ -39,13 +39,15 @@ Settings, saves and the log (`ghvita.log`, attach it to bug reports) are also st
 
 ## Status
 
-**v0.2.4 (alpha)**, a bug-fix build: fixes black or white backgrounds and growing memory use in long career sessions, and lowers memory use when retrying a song. v0.2.3 fixed a crash after about an hour of play (error C2-12828-1). Since v0.2.2 the store no longer stays locked after an Easy career, and since v0.2.1 only Start pauses a song. v0.2.0 brought 60 FPS by default, a PS2-style button layout using the rear touchpad or a controller's L2 / R2, and a new LiveArea. Tested on a retail PS Vita. Install steps, requirements and known issues: [docs/releases/v0.2.4.md](docs/releases/v0.2.4.md).
+**v0.3.0 (alpha)** adds Clone Hero songs (song folders and `.sng`, with background videos and images), Audio Delay and Video Delay settings, and the 60 FPS Light performance mode (the new default). It also removes the short freezes when the crowd reacts to your playing, and makes songs started from the menus run faster. v0.2.4 fixed memory use in long career sessions, and v0.2.3 a crash after about an hour of play. v0.2.0 brought 60 FPS, a PS2-style button layout using the rear touchpad or a controller's L2 / R2, and a new LiveArea. Tested on a retail PS Vita. Install steps, requirements and known issues: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 
 Working on the Vita:
 
 - Boot logos, main menu, Quick Play song list with previews, Enhanced Settings
 - Songs load and play with the full stage: venue, band, crowd, highway, HUD, pause menu, retry
-- 60 FPS by default (crowd off), and a steady 30 FPS with the full crowd (see [Performance](#performance))
+- 60 FPS by default (60 FPS Light, crowd off), and a steady 30 FPS with the full crowd (see [Performance](#performance))
+- Clone Hero songs next to your disc's songs (see [Clone Hero songs](#clone-hero-songs))
+- Audio Delay and Video Delay, set by hand or with Calibrate
 - Play on the Vita's buttons, with three layouts in Enhanced Settings → Button Layout:
 
   | | Green | Red | Yellow | Blue | Orange | Strum |
@@ -84,9 +86,9 @@ Known limitations:
 Release builds come from `tools/release-vita.sh` (VPK, full source, notes, checksums).
 Full record of every hardware run: [docs/port-plan.md](docs/port-plan.md).
 
-## Clone Hero songs (in testing)
+## Clone Hero songs
 
-Not in a release yet: the next version plays Clone Hero song folders next to your disc's songs.
+Since v0.3.0 the game plays Clone Hero song folders next to your disc's songs.
 
 1. Put each song folder (with its `song.ini`, `notes.chart` or `notes.mid`, and `.ogg`, `.opus`,
    `.mp3` or `.wav` audio) or `.sng` file in `ux0:data/ghvita/songs/`. Folders of songs show up
@@ -113,7 +115,7 @@ Options → Enhanced Settings → Performance & Graphics:
 
 | Performance Mode | Crowd | Result |
 |---|---|---|
-| 60 FPS Light (default on a fresh install, next version) | Off (default) | 59.8–59.9 FPS on average on five of the six stages; the arena 58.8 (table below); no stage light effects |
+| 60 FPS Light (default on a fresh install) | Off (default) | 59.8–59.9 FPS on average on five of the six stages; the arena 58.8 (table below); no stage light effects |
 | 60 FPS | Off | 59.4–59.9 FPS on four stages; the small club and the arena about 50 (table below) |
 | 60 FPS | On | 56 FPS on average; the widest crowd shots drop to about 47 (2026-11-17, *I Love Rock 'n' Roll*) |
 | 30 FPS | On | Steady 30 FPS. After loading, at most 1 late frame in any 5 seconds |
@@ -131,7 +133,7 @@ One song per stage, crowd off, about 2 minutes each. "Worst" is the slowest 5 se
 | Arena (*Godzilla*) | 58.8 / 53.2 | 51.3 / 46.7 |
 | Festival (*Ace of Spades*) | 59.8 / 58.7 | 59.5 / 55.5 |
 
-- **60 FPS Light** (next version) draws the stage and band but not the stage's light effects
+- **60 FPS Light** (since v0.3.0) draws the stage and band but not the stage's light effects
   (neon signs, light beams, haze, glows): on busy stages those were 100–190 draws a frame, the
   difference between about 50 and 60 FPS on the small club. The arena is the heaviest stage
   in both modes. Existing settings are kept on update.
