@@ -1,0 +1,150 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -28,6 +28,7 @@
+ // Modified by irxd on 2026-12-08: PS Vita: song previews of Clone Hero songs stream their stems on the preview worker.
+ // Modified by irxd on 2026-12-08: PS Vita: a Clone Hero song's background video (video_vita.mp4) plays behind the highway, in place of the venue (not with Notes Only).
+ // Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
++// Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+ // Modified by irxd on 2026-12-08: PS Vita: autoplay's player judges in guitar mode (in joypad mode autoplay missed notes).
+ #include "app.h"
+ 
+@@ -215,7 +216,10 @@
+     // over 22 ms mid-song (hardware, 2026-11-17; the GL thread and the hitch
+     // fixes). With the crowd on, 60 FPS still drops in the widest shots
+     // (56 on average), so it is off by default; 30 FPS with it on is steady.
+-    for (auto& [k, v] : std::map<std::string, Json>{{"screen_mode", t("fullscreen")}, {"max_fps", t("60")}, {"internal_res", t("448")},
++    // Busier stages drop at 60 even without the crowd (Sharp Dressed Man ~52
++    // FPS), so a fresh install starts in 60 FPS Light (59.9 there; user's
++    // call, 2026-12-08); existing settings are kept.
++    for (auto& [k, v] : std::map<std::string, Json>{{"screen_mode", t("fullscreen")}, {"max_fps", t("light")}, {"internal_res", t("448")},
+                                                     {"bokeh", t("none")}, {"crowd", b(false)}, {"shake_whammy", b(false)},
+                                                     {"button_layout", t("1")}, {"rear_strum", b(false)}})
+         d[k] = v;
+@@ -262,9 +266,9 @@
+ // keys once.
+ constexpr int kEnhancedVersion = 3;
+ #if defined(__vita__)
+-// PS Vita: Max FPS / Performance Mode as a frame cap (0: unlimited); Notes Only runs at 60.
++// PS Vita: Max FPS / Performance Mode as a frame cap (0: unlimited); Notes Only and 60 FPS Light run at 60.
+ int vitaFrameCap(const std::string& v) {
+-    return v == "unlimited" ? 0 : v == "notes" ? 60 : std::clamp(std::atoi(v.c_str()), 30, 1000);
++    return v == "unlimited" ? 0 : v == "notes" || v == "light" ? 60 : std::clamp(std::atoi(v.c_str()), 30, 1000);
+ }
+ #endif
+ 
+@@ -314,8 +318,9 @@
+         {"screen_mode", {"windowed", "fullscreen", "borderless"}},
+ #if defined(__vita__)
+         // PS Vita: a 60 Hz screen; Performance Mode's Notes Only runs at 60
+-        // without the venue. Unlimited (benchmarks) has no menu entry.
+-        {"max_fps", {"30", "60", "notes", "unlimited"}},
++        // without the venue, 60 FPS Light without its light effects.
++        // Unlimited (benchmarks) has no menu entry.
++        {"max_fps", {"30", "60", "light", "notes", "unlimited"}},
+         {"button_layout", {"1", "2", "3"}},  // PS Vita: Enhanced > Button Layout
+ #else
+         {"max_fps", {"60", "120", "144", "240", "unlimited"}},
+@@ -2455,6 +2460,9 @@
+     venue.setBandShadows(enhancedOn("shadows_all"));
+     venue.setMoreLights(enhancedLevel("more_lights"));
+     venue.setLightDust(enhancedLevel("light_dust"));
++#if defined(__vita__)
++    venue.setVitaLightStage(enhanced("max_fps").str() == "light");
++#endif
+ }
+ 
+ void App::applyEnhanced() {
+@@ -2467,7 +2475,7 @@
+     vitaNotesOnly_ = enhanced("max_fps").str() == "notes";
+     {
+         // 60 FPS: fewer 3D members, and the cut-outs re-rendered a third a frame (each at 20 Hz).
+-        const bool at60 = enhanced("max_fps").str() == "60";
++        const bool at60 = enhanced("max_fps").str() == "60" || enhanced("max_fps").str() == "light";
+         CrowdRenderer::setVitaMemberCap(enhancedOn("crowd") ? (at60 ? kVitaCrowdMembers60 : kVitaCrowdMembers) : -1);
+         CrowdRenderer::setVitaImpostorGroups(at60 ? 3 : 2);
+     }
+diff --git a/gd-game-01/engine/src/render/venue_renderer.h b/gd-game-01/engine/src/render/venue_renderer.h
+--- a/gd-game-01/engine/src/render/venue_renderer.h
++++ b/gd-game-01/engine/src/render/venue_renderer.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+ #pragma once
+ 
+ #include <memory>
+@@ -112,6 +113,11 @@
+     // [I] Enhanced Settings > Dust in Light Beams: motes drifting in the band's beams
+     // (0 none, 1 1.5x, 2 2x, 3 2.5x; with More Lights none only the motes show).
+     void setLightDust(int level) { lightDust_ = level; }
++#if defined(__vita__)
++    // PS Vita: Performance Mode 60 FPS Light: the venue's transparent views
++    // (neon signs, light beams and haze, glows) are not drawn.
++    void setVitaLightStage(bool on) { vitaLightStage_ = on; }
++#endif
+     // The guitarist's hand events for this song and chart (GuitarAnimInfo).
+     void setSong(const Song& song, const Chart& chart);
+     // game_outro: the guitarist's game-over clip reached its last frame.
+@@ -159,6 +165,9 @@
+     bool bandShadows_ = false;
+     int lightDust_ = 0;
+     int moreLights_ = 0;
++#if defined(__vita__)
++    bool vitaLightStage_ = false;
++#endif
+     std::unique_ptr<Scene> shadowMatScene_;  // charsys_shadow.mat when the guitarist has none
+     const MatObj* shadowMat_ = nullptr;
+     Renderer* renderer_ = nullptr;
+diff --git a/gd-game-01/engine/src/render/venue_renderer.cpp b/gd-game-01/engine/src/render/venue_renderer.cpp
+--- a/gd-game-01/engine/src/render/venue_renderer.cpp
++++ b/gd-game-01/engine/src/render/venue_renderer.cpp
+@@ -2,6 +2,7 @@
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-11-10: PS Vita: frame phase timing marks for ghvita.log (update).
+ // Modified by irxd on 2026-11-11: PS Vita: crowd shown by the Crowd setting; impostors refreshed half per frame.
++// Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+ #include "render/venue_renderer.h"
+ #if defined(__vita__)
+ #include "vita_profile.h"  // the Vita port's vita/src: frame phase timing
+@@ -512,6 +513,12 @@
+         fxRenderer_->drawMesh("floorspot_char.mesh", vp, Mat4::fromRowXfm(floorSpot_.rot, floorSpot_.pos), opt);
+     }
+     if (!lit.empty()) drawEnhancedLights(vp, camXfm, lit);
++#if defined(__vita__)
++    // PS Vita: 60 FPS Light leaves the transparent views out: on busy stages
++    // they were 100-190 draws a frame, the difference between ~52 and 60 FPS
++    // (Sharp Dressed Man: game thread 19.4 -> 13.4 ms; hardware, 2026-12-08).
++    if (!vitaLightStage_)
++#endif
+     for (Section& s : sections_) s.renderer->draw(s.name + "_transparent.view", vp);
+     for (Section& s : sections_) s.renderer->resolveFlares();
+ }
+diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
+--- a/gd-game-01/engine/src/ui/select_panels.cpp
++++ b/gd-game-01/engine/src/ui/select_panels.cpp
+@@ -12,6 +12,7 @@
+ // Modified by irxd on 2026-11-19: PS Vita: Rear Touch Strum's help names the bindable rear halves.
+ // Modified by irxd on 2026-11-19: PS Vita: Button Layout 3 (PS2: L2 L R R2 Cross) in the choice and its drawn help.
+ // Modified by irxd on 2026-12-08: PS Vita: Audio Delay and Video Delay set by hand in Enhanced Settings (issue #4).
++// Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+ #include "ui/select_panels.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -1202,10 +1203,12 @@
+              {{"performance", "Performance"}, {"balanced", "Balanced"}, {"quality", "Quality"}, {"native", "Native (DLAA)"}}, "ai_upscaling"},
+ #if defined(__vita__)
+             {Kind::Choice, "max_fps", "Performance Mode", true,
+-             "30 FPS: the full stage, every frame on screen for two refreshes, for steady motion. 60 FPS: smoother; "
+-             "busy stages run below 60, more so with the crowd on. Notes Only: just the highway on black (no stage, "
+-             "band or crowd) at 60; songs started afterwards load faster. The original ran at 60.",
+-             {{"30", "30 FPS"}, {"60", "60 FPS"}, {"notes", "Notes Only"}}},
++             "30 FPS: the full stage, every frame on screen for two refreshes, for steady motion. 60 FPS Light: "
++             "the stage and band at a steady 60, without the stage's light effects (neon signs, light beams, haze). "
++             "60 FPS: the full stage; busy stages run below 60, more so with the crowd on. Notes Only: just the "
++             "highway on black (no stage, band or crowd) at 60; songs started afterwards load faster. The original "
++             "ran at 60.",
++             {{"30", "30 FPS"}, {"light", "60 FPS Light"}, {"60", "60 FPS"}, {"notes", "Notes Only"}}},
+             {Kind::Check, "crowd", "Crowd", true,
+              "Shows the crowd at 30 and 60 FPS. Off hides the whole crowd. Notes Only never shows it."},
+ #else

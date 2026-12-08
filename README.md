@@ -113,12 +113,16 @@ Options → Enhanced Settings → Performance & Graphics:
 
 | Performance Mode | Crowd | Result |
 |---|---|---|
-| 60 FPS (default) | Off (default) | 59.9 FPS on average, every 5 seconds at least 59.4 |
+| 60 FPS Light (default on a fresh install, next version) | Off (default) | 59.9 FPS in every 5 seconds, also on the busiest stages (*Sharp Dressed Man*); no stage light effects |
+| 60 FPS | Off | 59.9 FPS on average, every 5 seconds at least 59.4; busier stages lower (*Sharp Dressed Man*: ~52) |
 | 60 FPS | On | 56 FPS on average; the widest crowd shots drop to about 47 |
 | 30 FPS | On | Steady 30 FPS. After loading, at most 1 late frame in any 5 seconds |
 | 30 FPS | Off | Steady 30 FPS, more headroom (17–19 ms of the 33 ms a frame) |
 | Notes Only | (not shown) | Locked 60 FPS; just the highway on black, ~3 ms a frame |
 
+- **60 FPS Light** (next version) draws the stage and band but not the stage's light effects
+  (neon signs, light beams, haze, glows): on busy stages those were 100–190 draws a frame, the
+  difference between about 52 and a steady 60 FPS. Existing settings are kept on update.
 - **30 FPS** shows every frame for exactly two screen refreshes, so motion stays even.
   60 FPS is smoother; with the crowd on, the busiest shots still run below it.
 - **Crowd On** draws up to 8 people nearest the camera in 3D (4 at 60 FPS) and the rest
