@@ -51,13 +51,13 @@ index e9cb7a4..b292f32 100644
              word.clear();
          };
 diff --git a/gd-game-01/engine/src/ui/gamepad_panel.cpp b/gd-game-01/engine/src/ui/gamepad_panel.cpp
-index 37ef216..be4f849 100644
+index 37ef216..ae14e97 100644
 --- a/gd-game-01/engine/src/ui/gamepad_panel.cpp
 +++ b/gd-game-01/engine/src/ui/gamepad_panel.cpp
 @@ -1,5 +1,6 @@
  // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
  // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
-+// Modified by irxd on 2026-12-08: PS Vita: Gamepads text larger, mapping rows taller (it is shown at 960 x 544).
++// Modified by irxd on 2026-12-08: PS Vita: Gamepads text larger, mapping rows taller, the mapping hint one line beside Save (it is shown at 960 x 544).
  #include "ui/gamepad_panel.h"
  
  #include <SDL3/SDL.h>
@@ -107,7 +107,22 @@ index 37ef216..be4f849 100644
              text("impactor.font", "Report for bug reports: " + fit(input_->reportPath(), 14, 480), (kRightX0 + kRightX1) * 0.5f + o, 612,
                   14, kDim, 0x22);
              return;
-@@ -639,8 +648,8 @@ private:
+@@ -594,8 +603,14 @@ private:
+             const float t0 = kRowsTop + (h - thumb) * std::clamp(scroll_ / std::max(1.0f, content - h), 0.0f, 1.0f);
+             quad(tx - 3, t0, tx + 3, t0 + thumb, {1, 1, 1, 0.45f});
+         }
++#if defined(__vita__)  // vita text scale
++        // PS Vita: no keyboard or MIDI, and its larger text: one line, left of Save.
++        text("impactor.font", "Choose a slot, then press the new button.", kRightX0 + 20 + o, 615, 14, kDim, 0x21,
++             (kRightX1 - 300) - (kRightX0 + 20) - 12);
++#else
+         text("impactor.font", "Choose a slot, then press the new button, key or MIDI note.", kRightX0 + 20 + o, 606, 14, kDim, 0x21);
+         text("impactor.font", "Esc cancels, Delete empties the slot.", kRightX0 + 20 + o, 624, 14, kDim, 0x21);
++#endif
+     }
+     void drawDropdown() {
+         const auto opts = options(dropItem_);
+@@ -639,8 +654,8 @@ private:
      void sound(const char* seq) { host_.sendTo("synth", "play_sequence", {Value::symbol(seq)}); }
      // Shortened with "..." to `width` at line height `h`.
      std::string fit(std::string s, float h, float width) {
@@ -118,7 +133,7 @@ index 37ef216..be4f849 100644
          return s + "...";
      }
      void updateTransition() {
-@@ -654,9 +663,22 @@ private:
+@@ -654,9 +669,22 @@ private:
          if (phase == 1) offset_ = (back ? 1.0f : -1.0f) * e * kScreenW * 0.6f, fade_ = 1 - e;
      }
      std::array<float, 4> faded(std::array<float, 4> c) const { return c[3] *= fade_, c; }
