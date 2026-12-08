@@ -1,0 +1,97 @@
+diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
+index 1cc061d..27980f4 100644
+--- a/gd-game-01/engine/src/ui/ui_system.cpp
++++ b/gd-game-01/engine/src/ui/ui_system.cpp
+@@ -2,6 +2,7 @@
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
+ // Modified by irxd on 2026-11-20: PS Vita: components a script disabled are enabled again when their screen is entered (store greyed out after an Easy career).
++// Modified by irxd on 2026-12-08: PS Vita: after a Custom Songs song (song end, pause menu) the game returns to Custom Songs, not the Quick Play list.
+ #include "ui/ui_system.h"
+ #include "ui/pc_strings.h"
+ #include "ui/gamepad_panel.h"
+@@ -2332,6 +2333,11 @@ void UiSystem::enterScreen(ScreenObj* next) {
+     bool h;
+     send(next, "enter", {}, h);
+     if (!going_back && prev && prev->flag("allow_back", true)) next->back_ = prev;
++#if defined(__vita__)
++    // Custom Songs always goes back to the Quick Play list (also when it came up after a song).
++    if (next->name() == "custom_songs")
++        if (ScreenObj* qp = screen("qp_selsong")) next->back_ = qp;
++#endif
+     // The game screen starts the song when it comes up from outside the game
+     // (loading), or after `game restart`; resuming from pause continues it.
+     auto* g = static_cast<GameObj*>(interp_.findObject("game"));
+@@ -2380,6 +2386,23 @@ bool UiSystem::inGame() const {
+ 
+ void UiSystem::gotoScreen(const std::string& name) {
+     if (SDL_getenv("GD01_UILOG")) SDL_Log("ui: goto_screen %s", name.c_str());  // development aid
++#if defined(__vita__)
++    // A song chosen in the Custom Songs overlay goes back there (song end,
++    // pause > change song), not to the Quick Play list: that list's cursor is
++    // on another song while the overlay's preview would keep playing. Only
++    // until Quick Play is left (back to its list, or the main menu).
++    static bool fromCustomSongs = false;
++    if (current_ && current_->name() == "custom_songs") fromCustomSongs = name == "qp_diff";
++    if (name == "main") fromCustomSongs = false;
++    if (fromCustomSongs && name == "qp_selsong" && current_ && current_->name() != "custom_songs" && screen("custom_songs")) {
++        const auto* g = static_cast<GameObj*>(interp_.findObject("game"));
++        const auto& songs = hooks_.songs();
++        if (g && g->engineSongId >= 0 && size_t(g->engineSongId) < songs.size() && songs[size_t(g->engineSongId)].foreign()) {
++            SDL_Log("ui: back to custom_songs (a Custom Songs song), not qp_selsong");
++            return gotoScreen("custom_songs");
++        }
++    }
++#endif
+     hoverList_ = nullptr, hoverRow_ = -1;
+     ScreenObj* next = screen(name);
+     if (!next) {
+diff --git a/gd-game-01/engine/src/ui/custom_songs_panel.cpp b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+index d38bc4f..72d9de1 100644
+--- a/gd-game-01/engine/src/ui/custom_songs_panel.cpp
++++ b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-08: PS Vita: the overlay opens again on the song last chosen in it (view, folder, cursor).
+ // The "Custom songs" overlay for GH1 (owner §7). See custom_songs_panel.h.
+ #include "ui/custom_songs_panel.h"
+ 
+@@ -37,6 +38,17 @@ public:
+ 
+     void enter() override {
+         host_.menuBackdrop(true);
++#if defined(__vita__)
++        // Back after playing a song from here: keep the view and put the
++        // cursor on that song (its folder is still open), so it previews.
++        if (lastChosen_ >= 0 && lastChosen_ < int(host_.menuSongs().size())) {
++            scroll_ = scrollTarget_ = 0;
++            build();
++            for (int i = 0; i < int(rows_.size()); ++i)
++                if (!rows_[size_t(i)].folder && rows_[size_t(i)].song == lastChosen_) cursor_ = i;
++            return;
++        }
++#endif
+         view_ = View::Games;
+         cursor_ = 0;
+         scroll_ = scrollTarget_ = 0;
+@@ -188,6 +200,9 @@ private:
+             return;
+         }
+         // A song: choose it by engine index and go to the difficulty screen.
++#if defined(__vita__)
++        lastChosen_ = r.song;
++#endif
+         host_.sendTo("game", "set_engine_song", {Value::integer(r.song)});
+         host_.gotoScreen("qp_diff");
+     }
+@@ -298,6 +313,9 @@ private:
+     std::map<std::string, bool> expanded_;
+     int cursor_ = 0;
+     std::string lastPreview_;  // the song id currently previewing (dedupe)
++#if defined(__vita__)
++    int lastChosen_ = -1;  // the song last chosen here (engine index), where the cursor comes back
++#endif
+     float scroll_ = 0, scrollTarget_ = 0, offset_ = 0, fade_ = 1;
+     static constexpr float boxX0_ = 180, boxX1_ = 1100, boxY0_ = 70, boxY1_ = 660;
+     static constexpr float searchY_ = 118, tabsY_ = 160, listTop_ = 206, listBottom_ = 614, scrollX_ = 1066;
