@@ -2,13 +2,13 @@
 # Copies Clone Hero song folders to the Vita's ux0:data/ghvita/songs/ over
 # vitacompanion's FTP server (port 1337, see tools/vita-loop.sh).
 #
-# Each argument is either one song folder (it holds song.ini: uploaded as
-# songs/<its name>/) or a folder of song / pack folders (its tree is kept: a
-# pack folder becomes a folder in the Custom Songs overlay). Warns about songs
-# the port skips: no notes file, no .ogg / .opus audio (.mp3 / .wav are not
-# read yet), .sng packages. Original background videos (video.*: large, and
-# the Vita plays only the formatter's video_vita.mp4) are left out. Song files
-# never go in git.
+# Each argument is one song folder (it holds song.ini: uploaded as
+# songs/<its name>/), one .sng package (uploaded as songs/<its name>), or a
+# folder of song / pack folders and .sng files (its tree is kept: a pack folder
+# becomes a folder in the Custom Songs overlay). Warns about song folders the
+# port skips: no notes file, no .ogg / .opus / .mp3 / .wav audio. Original
+# background videos (video.*: large, and the Vita plays only the formatter's
+# video_vita.mp4) are left out. Song files never go in git.
 #
 # Usage (from PowerShell):
 #   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/tools/push-songs.sh \
@@ -28,10 +28,10 @@ check_songs() {  # $1: a folder; reports each song.ini folder under it
     while IFS= read -r ini; do
         dir="$(dirname "$ini")"
         if ! ls "$dir" | grep -qiE '^notes\.(chart|mid)$'; then echo "   skip (no notes.chart / notes.mid): $dir"; continue; fi
-        if ! ls "$dir" | grep -qiE '\.(ogg|opus)$'; then echo "   skip (no .ogg / .opus audio; .mp3 / .wav not read yet): $dir"; continue; fi
+        if ! ls "$dir" | grep -qiE '\.(ogg|opus|mp3|wav)$'; then echo "   skip (no .ogg / .opus / .mp3 / .wav audio): $dir"; continue; fi
         echo "   ok: $dir"
     done < <(find "$1" -iname song.ini)
-    find "$1" -iname '*.sng' | sed 's|^|   skip (.sng package, not read yet): |'
+    find "$1" -iname '*.sng' | sed 's|^|   ok (.sng package): |'
     find "$1" -iname 'video.*' | sed 's|^|   left out (original video; the Vita plays video_vita.mp4 from the song formatter, docs/formatter/): |'
 }
 
@@ -51,14 +51,20 @@ upload_tree() {  # $1: local folder, $2: remote folder (made, with every subfold
     while IFS= read -r f; do
         curl -sS --ftp-method nocwd -T "$1/${f#./}" "$FTP/$(urlpath "$2/${f#./}")"
         n=$((n + 1))
-    done < <(cd "$1" && find . -type f ! -iname '*.sng' ! -iname 'video.*' | sort)
+    done < <(cd "$1" && find . -type f ! -iname 'video.*' | sort)
     echo "   uploaded $n file(s) to $2"
 }
 
 curl -s -Q "MKD $DEST" "$FTP/" -o /dev/null || true
 for src in "$@"; do
     src="${src%/}"
-    [ -d "$src" ] || { echo "not a folder: $src" >&2; exit 2; }
+    if [ -f "$src" ] && [[ "${src,,}" == *.sng ]]; then
+        echo "== $src"
+        curl -sS --ftp-method nocwd -T "$src" "$FTP/$(urlpath "$DEST/$(basename "$src")")"
+        echo "   uploaded to $DEST/$(basename "$src")"
+        continue
+    fi
+    [ -d "$src" ] || { echo "not a folder or .sng: $src" >&2; exit 2; }
     echo "== $src"
     check_songs "$src"
     if ls "$src" | grep -qix 'song.ini'; then

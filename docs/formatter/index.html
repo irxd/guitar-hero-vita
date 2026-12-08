@@ -86,7 +86,7 @@
       <div class="logo" aria-hidden="true">GHV</div>
       <div style="flex:1;min-width:0">
         <div class="t">Song Formatter</div>
-        <div class="s">Clone Hero songs for the PS Vita port</div>
+        <div class="s">Clone Hero songs and .sng files for the PS Vita port</div>
       </div>
     </div>
   </section>
@@ -94,7 +94,7 @@
   <section class="card">
     <button class="row" type="button" id="pick-row">
       <svg class="st" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>
-      <span class="label" id="pick">Song folders<small id="pick-note"></small></span>
+      <span class="label" id="pick">Song folders or .sng files<small id="pick-note"></small></span>
       <span class="meta">Choose folder</span>
     </button>
     <input id="dir" type="file" webkitdirectory multiple hidden>
@@ -120,7 +120,7 @@
   <section class="card" id="done" hidden>
     <div class="msg">
       <p style="color:var(--text)">Copy the <code>songs</code> folder to <code>ux0:data/ghvita/</code> on your Vita<span> (unzip it first if you downloaded the zip)</span>, merging it with the songs already there.</p>
-      <p>Songs with a <code>video_vita.mp4</code> play it behind the notes instead of the stage. The original video is left out: the Vita does not use it.</p>
+      <p>Songs with a <code>video_vita.mp4</code> play it behind the notes instead of the stage. The original video is left out: the Vita does not use it. A <code>.sng</code> with a video comes out as a song folder; one without is copied as it is.</p>
       <p>Then start the game: Quick Play, the song list, then the yellow fret for Custom Songs.</p>
     </div>
   </section>

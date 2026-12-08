@@ -3,7 +3,8 @@
 //
 // The song formatter page: pick or drop Clone Hero song folders, convert
 // their background videos for the PS Vita port, save a zip or a folder.
-import { findSongs, keptFiles, droppedFiles, pickedFiles, OUT_VIDEO } from './songs.js';
+import { findSongs, inspectPackages, keptFiles, droppedFiles, pickedFiles, OUT_VIDEO } from './songs.js';
+import { sngFile, sngIni } from './sng.js';
 import { convertVideo, webCodecsAvailable, OUT } from './video.js';
 import { ZipWriter } from './zip.js';
 
@@ -16,7 +17,7 @@ const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
 
 function init() {
   $('#pick-row').addEventListener('click', () => $('#dir').click());
-  $('#dir').addEventListener('change', (e) => { setFiles(pickedFiles(e.target.files)); e.target.value = ''; });
+  $('#dir').addEventListener('change', async (e) => { const files = pickedFiles(e.target.files); e.target.value = ''; await setFiles(files); });
   const drop = $('#drop');
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', (e) => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('over'); });
@@ -32,12 +33,13 @@ function init() {
   render();
 }
 
-function setFiles(files) {
+async function setFiles(files) {
   hideError();
   state.done = false;
   state.songs = findSongs(files);
+  await inspectPackages(state.songs);
   for (const s of state.songs) s.status = s.skip ? 'skip' : s.video ? 'todo' : 'copy';
-  if (!state.songs.length) showError('No song folders found: a song folder holds a song.ini, a notes.chart or notes.mid and its audio.');
+  if (!state.songs.length) showError('No songs found: a song folder holds a song.ini, a notes.chart or notes.mid and its audio; or drop .sng packages.');
   render();
 }
 
@@ -46,12 +48,12 @@ function render() {
   const videos = songs.filter((s) => s.video);
   $('#pick-note').textContent = songs.length
     ? `${songs.length} song${songs.length > 1 ? 's' : ''}, ${videos.length} with a background video`
-    : 'A song folder, or a folder of song folders';
+    : 'A song folder, or a folder of song folders and .sng files';
   $('#pick-row').classList.toggle('ok', songs.length > 0);
   const list = $('#list');
   list.hidden = !state.songs.length;
   list.innerHTML = state.songs.slice(0, 200).map((s) => {
-    const what = s.skip ? 'skipped' : s.video ? statusText(s) : 'no video, copied';
+    const what = s.skip ? 'skipped' : s.video ? statusText(s) : s.sng ? 'package, copied' : 'no video, copied';
     const issues = s.issues.length ? `<small class="warn">${esc(s.issues.join('; '))}</small>` : '';
     return `<div class="item ${s.status}"><span class="label">${esc(s.dir || s.name)}${issues}</span><span class="meta">${esc(what)}</span></div>`;
   }).join('') + (state.songs.length > 200 ? `<div class="item"><span class="label">… and ${state.songs.length - 200} more</span></div>` : '');
@@ -98,11 +100,31 @@ async function run() {
       $('#status').textContent = `Song ${n + 1} of ${songs.length}`;
       $('#status-sub').textContent = song.name;
       const weight = (song.video ? song.video.file.size : 0) + 1;
+      // A package with a video is unpacked into a folder (the Vita plays
+      // video_vita.mp4 from folders only); one without is copied as it is.
+      let files;
+      let dir = 'songs/' + (song.dir || song.name);
+      if (song.sng && !song.video) {
+        files = null;
+        const path = 'songs/' + song.dir;
+        if (zip) await zip.add(path, song.sng);
+        else await writeFile(root, path, song.sng);
+      } else if (song.sng) {
+        dir = 'songs/' + song.dir.replace(/\.sng$/i, '');
+        files = [{ name: 'song.ini', blob: sngIni(song.pkg) }];
+        for (const e of song.pkg.files) {
+          if (e === song.video || e.name.toLowerCase() === OUT_VIDEO || e.name.includes('/')) continue;
+          files.push({ name: e.name, blob: await sngFile(song.sng, song.pkg, e) });
+        }
+      } else {
+        files = keptFiles(song).map((f) => ({ name: f.name, blob: f.file }));
+      }
       if (song.video) {
         song.status = 'busy';
         const t0 = performance.now();
         try {
-          song.out = await convertVideo(song.video.file, {
+          const source = song.sng ? await sngFile(song.sng, song.pkg, song.video) : song.video.file;
+          song.out = await convertVideo(source, {
             signal: state.abort.signal,
             onProgress: (f) => {
               song.progress = f;
@@ -119,10 +141,8 @@ async function run() {
           song.issues.push('video: ' + e.message + ' (the song is copied without it)');
         }
       }
-      const files = keptFiles(song).map((f) => ({ name: f.name, blob: f.file }));
-      if (song.out) files.push({ name: OUT_VIDEO, blob: song.out.blob });
-      const dir = 'songs/' + (song.dir || song.name);
-      for (const f of files) {
+      if (files && song.out) files.push({ name: OUT_VIDEO, blob: song.out.blob });
+      for (const f of files || []) {
         if (zip) await zip.add(dir + '/' + f.name, f.blob);
         else await writeFile(root, dir + '/' + f.name, f.blob);
       }
