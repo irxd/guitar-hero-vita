@@ -651,6 +651,7 @@ IniInfo parseIni(const std::string& text) {
         } else if (key == "preview_start_time") ini.previewStartMs = toDouble(value, -1);
         else if (key == "song_length") ini.songLengthMs = toDouble(value, 0);
         else if (key == "delay") ini.delayMs = toDouble(value, 0);
+        else if (key == "video_start_time") ini.videoStartMs = toDouble(value, 0);
         else if (key == "hopo_frequency") ini.hopoFrequency = std::max(0, toInt(value, 0));
         else if (key == "eighthnote_hopo") ini.eighthNoteHopo = value == "1" || lower(value) == "true";
         else if (key == "sustain_cutoff_threshold") ini.sustainCutoff = std::max(0, toInt(value, 0));

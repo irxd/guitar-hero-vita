@@ -102,6 +102,7 @@ platforms build exactly as upstream.
 | 2026-12-08 | `0059-vita-menu-text-size.patch` | `gd-game-01/engine/src/ui/select_panels.cpp`, `gd-game-01/engine/src/ui/gamepad_panel.cpp`, `gd-game-01/engine/src/ui/custom_songs_panel.cpp` | PS Vita: the port's own menus have larger text at 960 x 544 (text under 30 units: Enhanced Settings x1.15, Gamepads and Custom Songs x1.3, measured the same way); taller rows in Custom Songs (40) and the inputs mapping (30); long Gamepads lines shrink to their room; Custom Songs draws only whole rows |
 | 2026-12-08 | `0060-vita-custom-songs-no-mark.patch` | `gd-game-01/engine/src/ui/custom_songs_panel.cpp` | PS Vita: Custom Songs shows no green "G" beside each song (upstream draws it on every row, so it tells nothing); the artist moves into its place |
 | 2026-12-08 | `0059-vita-menu-text-size.patch` (updated) | `gd-game-01/engine/src/ui/gamepad_panel.cpp` | PS Vita: the inputs mapping hint is one line left of Save (it overlapped Save at the larger size), without the keyboard / MIDI words the Vita has no use for |
+| 2026-12-08 | `0061-vita-song-video.patch` | `gd-game-01/engine/src/app.cpp`, `gd-game-01/engine/src/render/renderer.h` | PS Vita: a Clone Hero song with a `video_vita.mp4` plays it behind the highway in place of the venue (which it then does not load, as Notes Only); the renderer draws textures the Vita layer owns by handle |
 | 2026-11-14 | 0008, 0009, 0015, 0016, 0017, 0018, 0019, 0020 | (rename) | Comments say `ghvita.log` instead of `gd01.log`; the environment variables `GD01_VITA_CULL`, `GD01_VITA_SEED` and `GD01_VITA_MERGE` are now `GHVITA_CULL`, `GHVITA_SEED` and `GHVITA_MERGE`. No change in behaviour |
 | 2026-11-11 | `0020-vita-async-song-preview.patch` (updated) | `gd-game-01/engine/src/data/iso9660.h`, `gd-game-01/engine/src/data/iso9660.cpp`, `gd-game-01/engine/src/data/vgs.cpp` | PS Vita: `RandomFile::read` uses `sceIoPread` (positional, 4 MB pieces) instead of fseek + fread: ~3x faster disc reads, safe from the preview thread without a lock |
 
@@ -132,6 +133,11 @@ platforms build exactly as upstream.
 | 2026-12-08 | `vita/tests/ch_songs_check.cpp`, `tools/ch-songs-check.sh` | Desktop check of the Clone Hero reader |
 | 2026-12-08 | `vita/src/ch_songs.cpp` (updated), `vita/CMakeLists.txt`, `tools/setup-vitasdk.sh` | Opus stems through opusfile, opus and libogg (vdpm; BSD); a missing difficulty plays the nearest chart the song has |
 | 2026-12-08 | `tools/push-songs.sh` | Copies Clone Hero song folders to the Vita over vitacompanion's FTP |
+| 2026-12-08 | `vita/src/song_video.cpp`, `vita/src/song_video.h`, `vita/src/minimp4_impl.c`, `vita/CMakeLists.txt` | Clone Hero background videos: `video_vita.mp4` read with minimp4 and decoded by the Vita's hardware H.264 decoder (sceAvcdec) into vitaGL textures, following the song clock and `video_start_time` |
+| 2026-12-08 | `vita/third_party/minimp4/` | minimp4 (CC0), unmodified, revision 741a704 |
+| 2026-12-08 | `vita/src/ch_songs.cpp`, `vita/src/ch_songs.h` | `song.ini`'s `video_start_time` read |
+| 2026-12-08 | `docs/formatter/` | The song formatter web page: converts Clone Hero background videos to `video_vita.mp4` in the browser (WebCodecs) and saves the song folders as a zip or into a folder |
+| 2026-12-08 | `tools/push-songs.sh` | Original background videos (`video.*`) left out; the formatter's `video_vita.mp4` is uploaded |
 | 2026-12-08 | `vita/src/chd_stub.cpp` | CHD images left out on the Vita: `isChdSignature` and a `RandomAccessFile::open` that logs and fails (upstream's needs gd-engine-core platform and libchdr) |
 | 2026-12-08 | `vita/CMakeLists.txt` (updated) | gd01 1.1.16: `ui/custom_songs_panel.cpp`, the CHD stub, gd-engine-core platform headers; the Clone Hero reader and stb_vorbis (`gd-engine-core/gh2/src/third_party/stb_vorbis`, public domain / MIT) |
 

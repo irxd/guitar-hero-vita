@@ -1,0 +1,138 @@
+diff --git a/gd-game-01/engine/src/render/renderer.h b/gd-game-01/engine/src/render/renderer.h
+index c089e52..61781fd 100644
+--- a/gd-game-01/engine/src/render/renderer.h
++++ b/gd-game-01/engine/src/render/renderer.h
+@@ -6,6 +6,7 @@
+ // Modified by irxd on 2026-11-17: PS Vita: scene program variants for plain textured and untextured draws.
+ // Modified by irxd on 2026-11-24: PS Vita: the lens flare occlusion queries freed with their venue, and a query id of 0 never used (issue #6 crash).
+ // Modified by irxd on 2026-11-24: PS Vita: the crowd impostor render targets freed with their venue (Renderer::deleteRenderTarget).
++// Modified by irxd on 2026-12-08: PS Vita: textures made by the Vita layer (a song video's pictures) drawn by handle.
+ #pragma once
+ 
+ #include <SDL3/SDL.h>
+@@ -85,6 +86,15 @@ public:
+     // core backends keep theirs, as before); nothing once shutdown ran; a
+     // handle freed twice or 0 does nothing. The handle is not reused.
+     void deleteTexture(int texture);
++#if defined(__vita__)
++    // PS Vita: a GL texture the Vita layer made and owns (a song video's
++    // pictures), drawn by the handle this returns; vitaReleaseTexture forgets
++    // it (the Vita layer deletes the GL texture itself).
++    int vitaAdoptTexture(unsigned glName) { return textures_.push_back(glName), int(textures_.size()) - 1; }
++    void vitaReleaseTexture(int texture) {
++        if (texture > 0 && size_t(texture) < textures_.size()) textures_[size_t(texture)] = 0;
++    }
++#endif
+     void deleteMesh(int mesh);
+     // The local backend's live textures and meshes (the shader test's check).
+     int liveTextures() const;
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+index 39454ef..baffd0f 100644
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -26,6 +26,7 @@
+ // Modified by irxd on 2026-11-24: PS Vita: a retry frees the old venue's GPU memory before the new venue loads.
+ // Modified by irxd on 2026-12-08: PS Vita: Sharper Text & Sprites and the FPS counter stay off by default (upstream 1.1.16 fleet defaults left out).
+ // Modified by irxd on 2026-12-08: PS Vita: song previews of Clone Hero songs stream their stems on the preview worker.
++// Modified by irxd on 2026-12-08: PS Vita: a Clone Hero song's background video (video_vita.mp4) plays behind the highway, in place of the venue.
+ #include "app.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -73,6 +74,7 @@
+ #if defined(__vita__)
+ #include "movie_worker.h"  // the Vita port's vita/src: movies decoded on another core
+ #include "preview_loader.h"  // the Vita port's vita/src: song previews built on another core
++#include "song_video.h"  // the Vita port's vita/src: Clone Hero background videos
+ #include "vita_profile.h"  // the Vita port's vita/src: frame phase timing
+ #include "vita_settings.h"  // the Vita port's vita/src: settings the Vita does not show
+ #define GD01_VITA_PHASE(name) vita::profilePhase(name)
+@@ -555,6 +557,16 @@ private:
+     // PS Vita Performance Mode > Notes Only: the next song loads no venue,
+     // and one already loaded is not drawn (the highway on black).
+     bool vitaNotesOnly_ = false;
++    // A Clone Hero song's background video: drawn in place of the venue,
++    // which the song then does not load (as Notes Only).
++    std::unique_ptr<vita::SongVideo> vitaVideo_;
++    std::vector<int> vitaVideoTextures_;  // its pictures as renderer handles
++    void vitaCloseVideo() {
++        for (int t : vitaVideoTextures_) renderer_.vitaReleaseTexture(t);
++        vitaVideoTextures_.clear();
++        vitaVideo_.reset();
++    }
++    void vitaDrawVideo(float songMs);
+     static constexpr int kVitaCrowdMembers = 8;    // Crowd on: the most 3D members (30 FPS)
+     static constexpr int kVitaCrowdMembers60 = 4;  // the same at 60 FPS (user, 2026-11-12: ~2 ms of the 60 FPS frame)
+ #endif
+@@ -905,6 +917,9 @@ void App::tryLoadData(const std::string& path) {
+                 crowd_->turnOff();
+                 synth_->loadMenuBanks();  // MetaPanel: sfx/metagame
+                 venue_.reset();
++#if defined(__vita__)
++                vitaCloseVideo();
++#endif
+                 screen_ = Screen::Menu;
+             };
+             hooks.synth = synth_.get();
+@@ -1150,8 +1165,12 @@ void App::startSong(size_t index, ControllerMode mode) {
+         // $cheat_crowd (crowd.dta finish_loading): monkey (1) or skull (2) heads.
+         CrowdRenderer::setCheatCrowd(ui_ ? ui_->interp().var("cheat_crowd").integerValue() : 0);
+ #if defined(__vita__)
+-        if (vitaNotesOnly_) venue_.reset();  // Notes Only: no venue (its memory freed)
+-        if (opt_.venue && !vitaNotesOnly_ && !info.venue.empty()) {
++        // A Clone Hero song with a background video: the video in place of the venue.
++        vitaCloseVideo();
++        if (info.foreign() && (vitaVideo_ = vita::SongVideo::open(info.audioPath)))
++            for (unsigned t : vitaVideo_->glTextures()) vitaVideoTextures_.push_back(renderer_.vitaAdoptTexture(t));
++        if (vitaNotesOnly_ || vitaVideo_) venue_.reset();  // Notes Only: no venue (its memory freed)
++        if (opt_.venue && !vitaNotesOnly_ && !vitaVideo_ && !info.venue.empty()) {
+ #else
+         if (opt_.venue && !info.venue.empty()) {
+ #endif
+@@ -2056,8 +2075,29 @@ int App::playerStat(const std::string& stat, int p) const {
+     return 0;
+ }
+ 
++#if defined(__vita__)
++// PS Vita: the song video's picture for song time `songMs`, fitted to the
++// 16:9 screen (letterboxed or pillarboxed), opaque.
++void App::vitaDrawVideo(float songMs) {
++    float u1 = 1, v1 = 1;
++    const int slot = vitaVideo_->frame(double(songMs), u1, v1);
++    if (slot < 0 || size_t(slot) >= vitaVideoTextures_.size()) return;  // before the video starts: black
++    const float aspect = float(vitaVideo_->width()) / float(vitaVideo_->height());
++    float w = kScreenW, h = kScreenW / aspect;
++    if (h > kScreenH) h = kScreenH, w = kScreenH * aspect;
++    const float x0 = (kScreenW - w) * 0.5f, y0 = (kScreenH - h) * 0.5f, x1 = x0 + w, y1 = y0 + h;
++    const Vertex v[6] = {{x0, y0, 0, 0, 0, 255, 255, 255, 255},  {x1, y0, 0, u1, 0, 255, 255, 255, 255},
++                         {x1, y1, 0, u1, v1, 255, 255, 255, 255}, {x0, y0, 0, 0, 0, 255, 255, 255, 255},
++                         {x1, y1, 0, u1, v1, 255, 255, 255, 255}, {x0, y1, 0, 0, v1, 255, 255, 255, 255}};
++    renderer_.draw(v, 6, vitaVideoTextures_[size_t(slot)], Blend::Opaque);
++}
++#endif
++
+ void App::backToMenu() {
+     screen_ = Screen::Menu;
++#if defined(__vita__)
++    vitaCloseVideo();
++#endif
+     if (ui_) ui_->gotoScreen("qp_selsong");
+ }
+ 
+@@ -2954,6 +2994,7 @@ void App::frame() {
+             if (venue_ && screen_ == Screen::Playing) updateVenue(t);
+             GD01_VITA_PHASE("venue draw");
+ #if defined(__vita__)
++            if (vitaVideo_ && (!ui_ || ui_->arenaShowing())) vitaDrawVideo(t);  // a Clone Hero song's video
+             if (venue_ && (!ui_ || ui_->arenaShowing()) && !vitaNotesOnly_) {  // and Performance Mode Notes Only
+ #else
+             if (venue_ && (!ui_ || ui_->arenaShowing())) {  // arena set_showing 0: the No Venue cheat
+@@ -3309,6 +3350,9 @@ int App::run(int* restartSlot) {
+ 
+     mixer_.close();
+     input_.close();
++#if defined(__vita__)
++    vitaCloseVideo();  // its GL textures, while the context exists
++#endif
+     renderer_.shutdown();
+     SDL_DestroyWindow(window_);
+     SDL_Quit();

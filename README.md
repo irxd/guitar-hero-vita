@@ -84,6 +84,22 @@ Known limitations:
 Release builds come from `tools/release-vita.sh` (VPK, full source, notes, checksums).
 Full record of every hardware run: [docs/port-plan.md](docs/port-plan.md).
 
+## Clone Hero songs (in testing)
+
+Not in a release yet: the next version plays Clone Hero song folders next to your disc's songs.
+
+1. Put each song folder (with its `song.ini`, `notes.chart` or `notes.mid`, and `.ogg` or `.opus`
+   audio) in `ux0:data/ghvita/songs/`. Folders of songs show up as folders in the game.
+2. In Quick Play, press the yellow fret (R) on the song list to open **Custom Songs**.
+
+Background videos: the Vita cannot play a song's `video.webm` as it is. Convert your song folders
+with the **[song formatter](https://irxd.github.io/guitar-hero-vita/formatter/)** first (Chrome or
+Edge on a PC; it runs in your browser and uploads nothing). It adds a small `video_vita.mp4`, and
+the song then plays it behind the notes instead of the stage.
+
+Not supported yet: `.mp3` / `.wav` audio, `.sng` packages, drums, bass and vocals parts (they stay
+in the mix), open notes (left out; tap notes play as hammer-ons).
+
 ## Performance
 
 Measured on a retail PS Vita (30 FPS: 2026-11-11; 60 FPS: 2026-11-17), with the song

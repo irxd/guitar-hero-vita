@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms -->
+<!-- Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GH Vita Song Formatter</title>
+<meta name="description" content="Prepare Clone Hero song folders for the PS Vita port: converts their background videos in your browser. Your files never leave your computer.">
+<style>
+  :root {
+    --page: #5e5e5e; --card: #1a1a1a; --row: #252525; --row-hover: #222222; --line: #2c2c2c;
+    --text: #ededed; --muted: #9a9a9a; --dim: #6f6f6f; --icon: #a8a8a8;
+    --green: #4ade5c; --green-bg: #0f3d16; --green-line: #1f7a2c; --red: #ff7b72; --amber: #e3b341;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: var(--page); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+         -webkit-font-smoothing: antialiased; display: flex; justify-content: center; align-items: flex-start; }
+  main { width: 100%; max-width: 440px; margin: 0 16px; padding: 10vh 0 48px; display: grid; gap: 8px; }
+  .card { background: var(--card); border-radius: 16px; padding: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  a { color: inherit; text-decoration: none; }
+  svg { width: 20px; height: 20px; flex: none; stroke: var(--icon); fill: none; stroke-width: 1.6;
+        stroke-linecap: round; stroke-linejoin: round; }
+  .head { display: flex; align-items: center; gap: 12px; padding: 2px; }
+  .logo { width: 46px; height: 46px; border-radius: 10px; background: linear-gradient(145deg, #3a3a3a, #232323);
+          display: grid; place-items: center; font-weight: 600; font-size: 14px; color: #fff; }
+  .head .t { font-size: 17px; font-weight: 500; }
+  .head .s { color: var(--muted); font-size: 14px; }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 10px;
+         border-radius: 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+  .row + .row { margin-top: 2px; }
+  button.row, a.row, label.row { cursor: pointer; }
+  button.row:hover, a.row:hover, label.row:hover { background: var(--row-hover); }
+  .row .label, .item .label { flex: 1; min-width: 0; }
+  .row .label small, .item .label small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35;
+                                           margin-top: 1px; overflow-wrap: anywhere; }
+  .row .meta, .item .meta { color: var(--muted); font-size: 13.5px; white-space: nowrap; }
+  .row.ok { background: var(--row); }
+  .row.ok svg.st { stroke: var(--green); }
+  .sep { height: 1px; background: var(--line); margin: 6px 2px; }
+  #drop.over { outline: 1px dashed var(--muted); outline-offset: -1px; }
+  #list { max-height: 320px; overflow: auto; margin: 4px 2px 2px; }
+  .item { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; font-size: 14px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .item .label small.warn { color: var(--amber); }
+  .item.ok .meta { color: var(--green); }
+  .item.error .meta { color: var(--red); }
+  .item.busy .meta { color: var(--text); }
+  .switch { position: relative; width: 44px; height: 24px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: #3a3a3a; transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+                        background: #bdbdbd; transition: transform .15s; }
+  .switch input:checked + span { background: #4a4a4a; }
+  .switch input:checked + span::after { transform: translateX(20px); background: #f2f2f2; }
+  .switch input:disabled { cursor: not-allowed; }
+  .switch input:focus-visible + span { outline: 2px solid var(--muted); outline-offset: 2px; }
+  .foot { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 8px; }
+  .foot .info { flex: 1; min-width: 0; }
+  .foot .info .t { font-size: 15px; }
+  .foot .info .s { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 10px; padding: 10px 14px;
+         background: var(--row); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
+  .btn svg { stroke: var(--text); }
+  .btn:disabled { color: var(--dim); cursor: not-allowed; }
+  .btn:disabled svg { stroke: var(--dim); }
+  #go:not(:disabled) { background: var(--green); color: #0b1f0e; font-weight: 600; }
+  #go:not(:disabled) svg { stroke: #0b1f0e; }
+  #go:hover:not(:disabled) { background: #6be67a; }
+  .bar { height: 3px; border-radius: 3px; background: var(--line); margin: 6px 8px 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s; }
+  .msg { padding: 8px 10px; font-size: 14px; color: var(--muted); }
+  .msg p { margin: 0 0 8px; }
+  .msg p:last-child { margin: 0; }
+  #error { color: var(--red); }
+  code { font-size: 13px; color: var(--text); background: var(--row); padding: 1px 5px; border-radius: 5px; }
+  .fine { color: #d6d6d6; font-size: 12.5px; text-align: center; margin: 6px 12px; line-height: 1.5; }
+  .fine a { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main id="drop">
+  <section class="card">
+    <div class="head">
+      <div class="logo" aria-hidden="true">GHV</div>
+      <div style="flex:1;min-width:0">
+        <div class="t">Song Formatter</div>
+        <div class="s">Clone Hero songs for the PS Vita port</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <button class="row" type="button" id="pick-row">
+      <svg class="st" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>
+      <span class="label" id="pick">Song folders<small id="pick-note"></small></span>
+      <span class="meta">Choose folder</span>
+    </button>
+    <input id="dir" type="file" webkitdirectory multiple hidden>
+    <div id="list" hidden></div>
+    <div class="sep"></div>
+    <div class="row">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
+      <span class="label">Background videos<small id="out-spec"></small></span><span class="meta">video_vita.mp4</span>
+    </div>
+    <label class="row">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v3M12 9v2M12 13v2"/><rect x="10.5" y="15" width="3" height="3" rx=".5"/></svg>
+      <span class="label">Download as zip<small id="zip-note"></small></span>
+      <span class="switch"><input id="zip" type="checkbox" role="switch"><span></span></span>
+    </label>
+    <div class="row">
+      <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <span class="label">Runs in your browser</span><span class="meta">Nothing uploaded</span>
+    </div>
+  </section>
+
+  <section class="card" id="error-card" hidden><div class="msg" id="error" role="alert"></div></section>
+
+  <section class="card" id="done" hidden>
+    <div class="msg">
+      <p style="color:var(--text)">Copy the <code>songs</code> folder to <code>ux0:data/ghvita/</code> on your Vita<span> (unzip it first if you downloaded the zip)</span>, merging it with the songs already there.</p>
+      <p>Songs with a <code>video_vita.mp4</code> play it behind the notes instead of the stage. The original video is left out: the Vita does not use it.</p>
+      <p>Then start the game: Quick Play, the song list, then the yellow fret for Custom Songs.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="foot">
+      <div class="info">
+        <div class="t" id="status">Choose your songs</div>
+        <div class="s" id="status-sub"></div>
+      </div>
+      <button class="btn" id="go" type="button" disabled>
+        <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>Format</span>
+      </button>
+    </div>
+    <div class="bar" id="bar" hidden><i></i></div>
+  </section>
+
+  <p class="fine">Part of the unofficial PS Vita port of gd-game-01, based on Guitar Dream Engine,
+    <a href="https://github.com/mbracali/prj-gd-engine">https://github.com/mbracali/prj-gd-engine</a>.
+    Not affiliated with Activision, Harmonix or Clone Hero. No songs are included: use songs you have the right to use.
+    <a href="https://github.com/irxd/guitar-hero-vita">Source and help</a>.</p>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

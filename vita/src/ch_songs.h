@@ -37,6 +37,7 @@ struct IniInfo {
     double previewStartMs = -1;  // preview_start_time; -1: not given
     double songLengthMs = 0;     // song_length
     double delayMs = 0;          // delay: the chart comes this much later than the audio
+    double videoStartMs = 0;     // video_start_time: the video's time at song time 0 (negative: it comes later)
     int hopoFrequency = 0;       // hopo_frequency, in ticks; 0: not given
     bool eighthNoteHopo = false;  // eighthnote_hopo
     int sustainCutoff = 0;       // sustain_cutoff_threshold, in ticks; 0: not given

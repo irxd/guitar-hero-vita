@@ -81,6 +81,8 @@ add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp sr
   # Custom Songs (gd01 1.1.16): Clone Hero song folders on the Vita, in place of
   # game/foreign_songs.cpp (other games' discs, gd-engine-core readers).
   src/foreign_songs_vita.cpp src/ch_songs.cpp
+  # Their background videos (video_vita.mp4), on the hardware H.264 decoder.
+  src/song_video.cpp
   # Stub for a gd01 1.1.16 feature the Vita build leaves out (logged when
   # reached): CHD images (gd-engine-core platform + libchdr).
   src/chd_stub.cpp)
@@ -95,6 +97,12 @@ target_include_directories(ghvita PRIVATE ${GD01_STB_VORBIS_DIR})
 # vdpm (BSD; tools/setup-vitasdk.sh installs them).
 target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
 target_link_libraries(ghvita PRIVATE opusfile opus ogg)
+# minimp4 (CC0; vita/third_party/minimp4) reads the song videos' MP4 files,
+# compiled on its own like stb_vorbis.
+add_library(ghvita_minimp4 STATIC src/minimp4_impl.c)
+target_include_directories(ghvita_minimp4 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/minimp4)
+target_compile_options(ghvita_minimp4 PRIVATE -w -O2)
+target_link_libraries(ghvita PRIVATE ghvita_minimp4)
 # SDL calls the Vita layer (src/vita_platform.cpp) takes over, so the
 # upstream sources stay unmodified.
 foreach(sym SDL_CreateWindow SDL_GL_CreateContext SDL_GL_DestroyContext SDL_GL_MakeCurrent
@@ -136,7 +144,7 @@ target_link_libraries(ghvita PRIVATE
   SceShaccCg_stub SceGxm_stub SceDisplay_stub SceSysmodule_stub SceKernelDmacMgr_stub
   SceAppMgr_stub SceAppUtil_stub SceCommonDialog_stub SceIme_stub
   SceCtrl_stub SceTouch_stub SceMotion_stub SceHid_stub ScePower_stub
-  SceAudio_stub SceAudioIn_stub
+  SceAudio_stub SceAudioIn_stub SceVideodec_stub
   z m stdc++
 )
 

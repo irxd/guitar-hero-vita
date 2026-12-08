@@ -6,8 +6,9 @@
 # songs/<its name>/) or a folder of song / pack folders (its tree is kept: a
 # pack folder becomes a folder in the Custom Songs overlay). Warns about songs
 # the port skips: no notes file, no .ogg / .opus audio (.mp3 / .wav are not
-# read yet), .sng packages. Background videos (video.*: not played yet, and
-# large) are left out. Song files never go in git.
+# read yet), .sng packages. Original background videos (video.*: large, and
+# the Vita plays only the formatter's video_vita.mp4) are left out. Song files
+# never go in git.
 #
 # Usage (from PowerShell):
 #   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/tools/push-songs.sh \
@@ -31,7 +32,7 @@ check_songs() {  # $1: a folder; reports each song.ini folder under it
         echo "   ok: $dir"
     done < <(find "$1" -iname song.ini)
     find "$1" -iname '*.sng' | sed 's|^|   skip (.sng package, not read yet): |'
-    find "$1" -iname 'video.*' | sed 's|^|   left out (background video, not played yet): |'
+    find "$1" -iname 'video.*' | sed 's|^|   left out (original video; the Vita plays video_vita.mp4 from the song formatter, docs/formatter/): |'
 }
 
 urlpath() {  # percent-encodes a remote path for curl's URL (song folders have spaces, brackets...)
