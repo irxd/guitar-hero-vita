@@ -1,0 +1,163 @@
+diff --git a/gd-game-01/engine/src/scene/anim.h b/gd-game-01/engine/src/scene/anim.h
+--- a/gd-game-01/engine/src/scene/anim.h
++++ b/gd-game-01/engine/src/scene/anim.h
+@@ -1,11 +1,16 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-11-11: PS Vita: parent indices resolved once instead of by name on every transform update.
++// Modified by irxd on 2026-12-08: PS Vita: each animated object's children, filters, key owner and target resolved once (no name lookups per frame).
+ #pragma once
+ 
+ #include <map>
+ #include <string>
+ #include <vector>
++#if defined(__vita__)
++#include <cstdint>
++#include <unordered_map>
++#endif
+ 
+ #include "scene/scene.h"
+ 
+@@ -69,6 +74,25 @@
+     // updateTransforms looked it up by name in nodeIndex_ for every node on
+     // every call (several times a frame per scene).
+     std::vector<size_t> vitaParent_;
++    // PS Vita: setFrame looked up every animated object by name four or five
++    // times (its children, its filters, its key owner, its target and the
++    // target's node), and a venue animates ~270 objects a frame: ~1.9 ms on
++    // the arena (hardware 2026-12-08). The scenes are fixed once the player
++    // is made (as cache_ assumes), so the answers are kept per object; the
++    // children are found again whenever the object's anims list changes.
++    struct VitaResolved {
++        bool applyReady = false;
++        const Animatable* filterAnim = nullptr;  // find(o.name)'s, as filter() reads
++        const AnimObj* keys = nullptr;
++        SceneObject* target = nullptr;
++        size_t node = SIZE_MAX;  // the target's nodeIndex_
++        bool childrenReady = false;
++        size_t animsSize = 0;
++        const std::string* animsData = nullptr;
++        std::vector<SceneObject*> children;
++    };
++    std::unordered_map<const SceneObject*, VitaResolved> vitaResolved_;
++    VitaResolved& vitaResolve(SceneObject& o);
+ #endif
+     std::vector<char> dirty_;
+     std::vector<std::pair<SceneObject*, SceneObject*>> attached_;  // child, parent
+diff --git a/gd-game-01/engine/src/scene/anim.cpp b/gd-game-01/engine/src/scene/anim.cpp
+--- a/gd-game-01/engine/src/scene/anim.cpp
++++ b/gd-game-01/engine/src/scene/anim.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-11-11: PS Vita: parent indices resolved once instead of by name on every transform update.
++// Modified by irxd on 2026-12-08: PS Vita: each animated object's children, filters, key owner and target resolved once (no name lookups per frame).
+ #include "scene/anim.h"
+ 
+ #include "scene/particles.h"
+@@ -186,18 +187,76 @@
+     if (SceneObject* o = find(anim)) setFrameAt(*o, frame, blend, 0, false);
+ }
+ 
++#if defined(__vita__)
++AnimPlayer::VitaResolved& AnimPlayer::vitaResolve(SceneObject& o) {
++    VitaResolved& r = vitaResolved_[&o];  // node-based: stays valid while others are added
++    if (!r.applyReady) {
++        r.applyReady = true;
++        SceneObject* f = find(o.name);
++        r.filterAnim = f ? (f->anim ? &f->anim->anim : f->view ? &f->view->anim : f->particles ? &f->particles->anim : nullptr) : nullptr;
++        if (o.anim) {
++            const AnimObj& self = *o.anim;
++            r.keys = &self;
++            if (!self.owner.empty() && self.owner != o.name)
++                if (SceneObject* ow = find(self.owner); ow && ow->anim && ow->anim->kind == self.kind) r.keys = ow->anim.get();
++            r.target = find(self.target);
++            if (r.target)
++                if (auto it = nodeIndex_.find(r.target->name); it != nodeIndex_.end()) r.node = it->second;
++        }
++    }
++    const Animatable* a = o.anim ? &o.anim->anim : o.view ? &o.view->anim : o.particles ? &o.particles->anim : nullptr;
++    if (a && (!r.childrenReady || a->anims.size() != r.animsSize || a->anims.data() != r.animsData)) {
++        r.children.clear();
++        for (const std::string& child : a->anims)
++            if (SceneObject* c = find(child); c && c != &o) r.children.push_back(c);
++        r.childrenReady = true;
++        r.animsSize = a->anims.size();
++        r.animsData = a->anims.data();
++    }
++    return r;
++}
++#endif
++
+ void AnimPlayer::setFrameAt(SceneObject& o, float frame, float blend, int depth, bool filtered) {
+     if (depth > 16) return;
++#if defined(__vita__)
++    if (filtered) {
++        // filter(o.name, frame), with find(o.name)'s Animatable resolved once.
++        if (const Animatable* a = vitaResolve(o).filterAnim)
++            for (const AnimFilter& f : a->filters) {
++                if (f.type == 0) {
++                    frame = frame * f.a + f.b;
++                } else if (f.type == 1) {
++                    if (!f.loop) {
++                        frame = std::clamp(frame, f.a, f.b);
++                    } else {
++                        float span = f.b - f.a, r = 0;
++                        if (span != 0) {
++                            r = std::fmod(frame - f.a, span);
++                            if (r < 0) r += span;
++                        }
++                        frame = f.a + r;
++                    }
++                }
++            }
++    }
++#else
+     if (filtered) frame = filter(o.name, frame);
++#endif
+     apply(o, frame, blend);
+     children(o, frame, blend, depth);
+ }
+ 
+ void AnimPlayer::children(SceneObject& o, float frame, float blend, int depth) {
++#if defined(__vita__)
++    const VitaResolved& r = vitaResolve(o);
++    for (size_t i = 0; i < r.children.size(); ++i) setFrameAt(*r.children[i], frame, blend, depth + 1, true);
++#else
+     const Animatable* a = o.anim ? &o.anim->anim : o.view ? &o.view->anim : o.particles ? &o.particles->anim : nullptr;
+     if (!a) return;
+     for (const std::string& child : a->anims)
+         if (SceneObject* c = find(child); c && c != &o) setFrameAt(*c, frame, blend, depth + 1, true);
++#endif
+ }
+ 
+ void AnimPlayer::markMoved(const std::string& name) {
+@@ -278,10 +337,16 @@
+     }
+     if (!o.anim || blend <= 0) return;
+     const AnimObj& self = *o.anim;
++#if defined(__vita__)
++    const VitaResolved& vr = vitaResolve(o);
++    const AnimObj* keys = vr.keys;
++    SceneObject* target = vr.target;
++#else
+     const AnimObj* keys = &self;  // the keys owner (frames_owner / keys_owner)
+     if (!self.owner.empty() && self.owner != o.name)
+         if (SceneObject* ow = find(self.owner); ow && ow->anim && ow->anim->kind == self.kind) keys = ow->anim.get();
+     SceneObject* target = find(self.target);
++#endif
+     if (!target) return;
+ 
+     switch (self.kind) {
+@@ -289,7 +354,11 @@
+         Transformable* t = target->transformable();
+         if (!t) return;
+         evalTrans(*keys, frame, blend, t->local, false);
++#if defined(__vita__)
++        if (vr.node != SIZE_MAX) dirty_[vr.node] = 1;
++#else
+         if (auto it = nodeIndex_.find(target->name); it != nodeIndex_.end()) dirty_[it->second] = 1;
++#endif
+         break;
+     }
+     case AnimObj::Kind::Mat: {  // RndMatAnim SetFrame (RndMatAnim_v1 @ 0x1c2518)

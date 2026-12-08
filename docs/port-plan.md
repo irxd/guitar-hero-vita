@@ -540,7 +540,7 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 
 ## Next steps queue (noted 2026-12-08, the user will pick them up)
 - 60 FPS Light, middle ground: keep the neon signs, drop only the light beams and haze (selective `_transparent.view` pieces), if a stage looks too flat. The user found Light's look OK (2026-12-08).
-- Arena headroom in Light (Godzilla: 59.7 avg, worst window 57.5, cpu 16-17 ms in heavy shots).
+- ~~Arena headroom in Light~~: done with patch 0070 (2026-12-08), Light 59.9 / 59.7.
 - Venue song load time (~7-8 s; deferred by the user, does not affect play).
 - Release after the user's testing; GitHub Pages last; push only when asked.
 - Next version: other GH / RB discs.
@@ -684,3 +684,4 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 - 2026-12-08: User played from the menus on patches 0066-0069: "smooth so far".
 - 2026-12-08: **Six venues from the menus** (patch 0067 path, autoplay, seed 1, crowd off, after 0066-0069; `agents/scratch/uibench12.sh`), avg / worst 5 s window / cpu ms: Light: small_club 59.9 / 59.7 / 14.5, basement 59.9 / 59.9 / 14.0, theatre 59.9 / 59.5 / 14.5, big_club 59.9 / 59.7 / 14.4, arena 58.8 / 53.2 / 16.3, fest 59.8 / 58.7 / 14.9. 60: small_club 49.7 / 42.6 / 20.2, basement 59.4 / 57.7 / 16.1, theatre 59.5 / 57.4 / 16.5, big_club 59.9 / 59.5 / 14.4, arena 51.3 / 46.7 / 19.5, fest 59.5 / 55.5 / 15.7. Slowest frame in play 21-30 ms everywhere. README performance table updated with these. The arena in Light (worst 53.2) is the next target.
 - 2026-12-08: v0.3.0 prepared (user: release tomorrow morning with GitHub Pages; no upstream PRs): version 0.3.0 / APP_VER 03.00, docs/releases/v0.3.0.md, README status, Clone Hero section and performance wording. Middle-ground Light and stage load time stay after this release. Next: arena headroom in Light.
+- 2026-12-08: **Arena in Light** (Godzilla from the menus, worst window 53.2). Temporary timers: venue script 2.2 ms (sections 1.13 ms for 2 sections, slots 0.79 for 33, transforms 0.33); ~268 animated objects a frame, particles only 0.15 ms, so the cost was `AnimPlayer` looking up every object by name four or five times per `setFrame` (children, filters, key owner, target, target node). **Patch 0070**: those are resolved once per object and kept (children refreshed when the object's anims list changes). Run 20261208-221129 (Light): 59.9 avg / worst 59.7 / cpu 14.7 (was 58.8 / 53.2 / 16.3), venue script 1.4 ms. Run 20261208-221647 (60): 54.3 / 49.8 / 18.1 (was 51.3 / 46.7 / 19.5). Two frames 12 apart (shots not in git): stage lighting, props and band animate. README arena row updated. Left per frame on the arena: band draw 3.8, stage draw 2.4, track 2.0.

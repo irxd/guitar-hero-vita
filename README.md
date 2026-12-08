@@ -115,8 +115,8 @@ Options → Enhanced Settings → Performance & Graphics:
 
 | Performance Mode | Crowd | Result |
 |---|---|---|
-| 60 FPS Light (default on a fresh install) | Off (default) | 59.8–59.9 FPS on average on five of the six stages; the arena 58.8 (table below); no stage light effects |
-| 60 FPS | Off | 59.4–59.9 FPS on four stages; the small club and the arena about 50 (table below) |
+| 60 FPS Light (default on a fresh install) | Off (default) | 59.8–59.9 FPS on average on all six stages (table below); no stage light effects |
+| 60 FPS | Off | 59.4–59.9 FPS on four stages; the small club about 50, the arena about 54 (table below) |
 | 60 FPS | On | 56 FPS on average; the widest crowd shots drop to about 47 (2026-11-17, *I Love Rock 'n' Roll*) |
 | 30 FPS | On | Steady 30 FPS. After loading, at most 1 late frame in any 5 seconds |
 | 30 FPS | Off | Steady 30 FPS, more headroom (17–19 ms of the 33 ms a frame) |
@@ -130,13 +130,13 @@ One song per stage, crowd off, about 2 minutes each. "Worst" is the slowest 5 se
 | Basement (*I Love Rock 'n' Roll*) | 59.9 / 59.9 | 59.4 / 57.7 |
 | Theatre (*Ziggy Stardust*) | 59.9 / 59.5 | 59.5 / 57.4 |
 | Big club (*Killer Queen*) | 59.9 / 59.7 | 59.9 / 59.5 |
-| Arena (*Godzilla*) | 58.8 / 53.2 | 51.3 / 46.7 |
+| Arena (*Godzilla*) | 59.9 / 59.7 | 54.3 / 49.8 |
 | Festival (*Ace of Spades*) | 59.8 / 58.7 | 59.5 / 55.5 |
 
 - **60 FPS Light** (since v0.3.0) draws the stage and band but not the stage's light effects
   (neon signs, light beams, haze, glows): on busy stages those were 100–190 draws a frame, the
   difference between about 50 and 60 FPS on the small club. The arena is the heaviest stage
-  in both modes. Existing settings are kept on update.
+  in both modes (its numbers above are with the stage-animation speed-up of 2026-12-08). Existing settings are kept on update.
 - **30 FPS** shows every frame for exactly two screen refreshes, so motion stays even.
   60 FPS is smoother; with the crowd on, the busiest shots still run below it.
 - **Crowd On** draws up to 8 people nearest the camera in 3D (4 at 60 FPS) and the rest
