@@ -1,0 +1,26 @@
+diff --git a/gd-game-01/engine/src/ui/custom_songs_panel.cpp b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+index 11dfdd8..265366d 100644
+--- a/gd-game-01/engine/src/ui/custom_songs_panel.cpp
++++ b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+@@ -2,6 +2,7 @@
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+ // Modified by irxd on 2026-12-08: PS Vita: the overlay opens again on the song last chosen in it (view, folder, cursor).
+ // Modified by irxd on 2026-12-08: PS Vita: Custom Songs text larger, rows taller (it is shown at 960 x 544).
++// Modified by irxd on 2026-12-08: PS Vita: no green "G" beside each song (the same on every row); the artist takes its place.
+ // The "Custom songs" overlay for GH1 (owner §7). See custom_songs_panel.h.
+ #include "ui/custom_songs_panel.h"
+ 
+@@ -266,8 +267,13 @@ private:
+                 text("impactor.font", std::to_string(folderCount(row.label)) + " songs", markRight, midY, 15, kDim, 0x24);
+             } else {
+                 const SongInfo& s = songs[size_t(row.song)];
++#if defined(__vita__)
++                // PS Vita: no "G" mark: every song has it, so it tells nothing.
++                const float artX = markRight;
++#else
+                 text("impactor.font", "G", markRight, midY, 15, {0.3f, 1.f, 0.45f, 1}, 0x24);
+                 const float artX = markRight - 30;
++#endif
+                 const std::string name = fit("impactor.font", s.name, 19, artX - 220 - nameX);
+                 text("impactor.font", name, nameX, midY, 19, cur ? kFocused : kNormal, 0x21);
+                 if (!s.artist.empty()) text("impactor.font", fit("impactor.font", s.artist, 15, 210), artX, midY, 15, kDim, 0x24);
