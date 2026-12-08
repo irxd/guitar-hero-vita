@@ -142,11 +142,18 @@ platforms build exactly as upstream.
 | 2026-12-08 | `tools/push-songs.sh` | Original background videos (`video.*`) left out; the formatter's `video_vita.mp4` is uploaded |
 | 2026-12-08 | `vita/src/chd_stub.cpp` | CHD images left out on the Vita: `isChdSignature` and a `RandomAccessFile::open` that logs and fails (upstream's needs gd-engine-core platform and libchdr) |
 | 2026-12-08 | `vita/CMakeLists.txt` (updated) | gd01 1.1.16: `ui/custom_songs_panel.cpp`, the CHD stub, gd-engine-core platform headers; the Clone Hero reader and stb_vorbis (`gd-engine-core/gh2/src/third_party/stb_vorbis`, public domain / MIT) |
+| 2026-12-08 | `vita/src/song_files.cpp`, `vita/src/song_files.h` | A Clone Hero song's files from a folder or a `.sng` package (version 1: metadata as song.ini, file index, XOR-masked files read through `fopencookie`) |
+| 2026-12-08 | `vita/src/ch_songs.cpp`, `vita/src/ch_songs.h` | `.sng` packages scanned as songs; `.mp3` stems (dr_mp3, one pass for the length and a seek table) and `.wav` stems (dr_wav); a `guitar.opus` / `.mp3` / `.wav` stem is muted on a miss like `guitar.ogg` |
+| 2026-12-08 | `vita/src/dr_libs_impl.c`, `vita/third_party/dr_libs/` | dr_mp3 and dr_wav (public domain or MIT-0), unmodified, revision dfbebc3; `ghvita_drmp3_scan`, a one-pass seek table |
+| 2026-12-08 | `vita/src/song_video.cpp`, `vita/src/song_video.h`, `vita/src/stb_image_impl.c` | A song without a playable video shows its `background.png` / `.jpg` (stb_image, upstream's copy in `gd-engine-core/third_party/stb`), cropped to 16:9, at most 960x540 |
+| 2026-12-08 | `vita/tests/ch_songs_check.cpp`, `tools/ch-songs-check.sh` | Checks for `.sng` packages, WAV stems, and seeks against decoding from the start |
+| 2026-12-08 | `docs/formatter/` | `.sng` packages: one with a video is unpacked into a song folder and its video converted, one without is copied unchanged; `.mp3` / `.wav` audio no longer flagged |
+| 2026-12-08 | `tools/push-songs.sh` | Uploads `.sng` packages (alone or in folders); `.mp3` / `.wav` audio accepted |
 
 ## Vita-only differences in behaviour
 
 - No Vulkan upscalers (FSR / DLSS), no HDR, no MIDI input, no launcher.
-- Custom Songs are Clone Hero song folders put in `ux0:data/ghvita/songs/` (guitar part, Ogg audio), not songs from other Guitar Hero / Rock Band discs. No CHD disc images: use an .iso.
+- Custom Songs are Clone Hero song folders or `.sng` packages put in `ux0:data/ghvita/songs/` (guitar part; Ogg, Opus, MP3 or WAV audio; a background video only after the song formatter has converted it, or a background image), not songs from other Guitar Hero / Rock Band discs. No CHD disc images: use an .iso.
 - Audio Delay and Video Delay can be set by hand in Enhanced Settings (patch 0056).
 - Audio plays through the local (SDL) backend; Sharper Text & Sprites stays off; the FPS counter is off on a fresh install.
 - Enhanced Settings defaults as in patch 0001; the Enhanced Settings screen has no venue backdrop.
