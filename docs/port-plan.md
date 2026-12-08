@@ -538,6 +538,14 @@ are not offered.
 Reported earlier: #100 (script `mod` wrap, held menu direction after Bind to, GPU objects freed
 with their SceneRenderer), fixed upstream in gd01 1.1.13.
 
+## Next steps queue (noted 2026-12-08, the user will pick them up)
+- 60 FPS Light, middle ground: keep the neon signs, drop only the light beams and haze (selective `_transparent.view` pieces), if a stage looks too flat. The user found Light's look OK (2026-12-08).
+- Arena headroom in Light (Godzilla: 59.7 avg, worst window 57.5, cpu 16-17 ms in heavy shots).
+- Venue song load time (~7-8 s; deferred by the user, does not affect play).
+- Release after the user's testing; GitHub Pages last; push only when asked.
+- Next version: other GH / RB discs.
+- LiveArea keeps the refresh icon as the first focus (no gate means no Start button to focus; no template setting found). The user chose to leave it (2026-12-08).
+
 ## Open questions
 - ~~Controls~~: the user accepted the default "thumb strum" layout (2026-11-10).
 - Dev PC: Gigabyte B450 I AORUS PRO WIFI. SVM is under Tweaker → Advanced CPU Settings (or M.I.T. → Advanced Frequency Settings → Advanced CPU Core Settings on older BIOS). The user is choosing between Option A (SVM + WSL2) and Option B (WSL1, no BIOS change). Option B is acceptable: keep the toolchain and build dir inside the Linux home (`~/`), not `/mnt/d`, for speed. Upgrade later with `wsl --set-version Ubuntu 2`.
@@ -669,3 +677,4 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
   | fest (Ace of Spades) | 59.9 / 59.9, 14.1 | 59.9 / 59.4, 14.8 |
 
   Killer Queen's dip was one ~460 ms frame in both modes: the lens flare depth test program compiled (libshacccg) at the first flare. **Patch 0065** compiles it when the renderer starts; Killer Queen in Light then 59.9 avg, worst window 59.8, no frame over 100 ms. Arena in Light is the closest to the budget (heavy windows cpu 16-17 ms: stage 3.4 ms / 120 draws, venue script 2.3).
+- 2026-12-08: **Freezes in manual play from the menus** (user: Silhouette, dips in the intro and mid-song, "freeze then jump", autoplay felt smoother). Run 20261208-180957 (GHVITA_PHASES=1): ~25 frames of 60-115 ms, each in "ui update"; plus windows at cpu 17-18 ms (55-57 FPS, open). Our `--song` benches never showed it: a `--song` launch runs no UI scripts (built-in HUD), so arena / crowd audio tasks never run there; misses alone in a `--song` autoplay run (every 8th strum dropped, temporary) changed nothing. Temporary timers in UiSystem / PanelObj poll (runs 20261208-181922, -183743): the slow step is the game panel's task `{crowd_audio set_excitement $arena.excitement}`: `CrowdAudio::play` read the level's whole .vgs from the ISO on the game thread at every excitement change (autoplay keeps the crowd at peak, so it rarely changes). **Patch 0066**: the intro and level streams are read once in `setVenue` (song load) and copied from memory on change; the log line `vita: crowd audio <venue>: N streams read ahead (MB, ms)`. [verify] on hardware by the user's play.
