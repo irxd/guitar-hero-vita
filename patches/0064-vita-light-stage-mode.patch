@@ -131,7 +131,7 @@ diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/
  #include "ui/select_panels.h"
  
  #include <SDL3/SDL.h>
-@@ -1202,10 +1203,12 @@
+@@ -1202,10 +1203,9 @@
               {{"performance", "Performance"}, {"balanced", "Balanced"}, {"quality", "Quality"}, {"native", "Native (DLAA)"}}, "ai_upscaling"},
  #if defined(__vita__)
              {Kind::Choice, "max_fps", "Performance Mode", true,
@@ -139,11 +139,8 @@ diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/
 -             "busy stages run below 60, more so with the crowd on. Notes Only: just the highway on black (no stage, "
 -             "band or crowd) at 60; songs started afterwards load faster. The original ran at 60.",
 -             {{"30", "30 FPS"}, {"60", "60 FPS"}, {"notes", "Notes Only"}}},
-+             "30 FPS: the full stage, every frame on screen for two refreshes, for steady motion. 60 FPS Light: "
-+             "the stage and band at a steady 60, without the stage's light effects (neon signs, light beams, haze). "
-+             "60 FPS: the full stage; busy stages run below 60, more so with the crowd on. Notes Only: just the "
-+             "highway on black (no stage, band or crowd) at 60; songs started afterwards load faster. The original "
-+             "ran at 60.",
++             "30 FPS: the full stage, steady. 60 FPS Light: a steady 60 without the stage's light effects. "
++             "60 FPS: the full stage; busy stages drop below 60. Notes Only: just the highway, at 60.",
 +             {{"30", "30 FPS"}, {"light", "60 FPS Light"}, {"60", "60 FPS"}, {"notes", "Notes Only"}}},
              {Kind::Check, "crowd", "Crowd", true,
               "Shows the crowd at 30 and 60 FPS. Off hides the whole crowd. Notes Only never shows it."},
