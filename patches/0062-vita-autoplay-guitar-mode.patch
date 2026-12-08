@@ -1,0 +1,40 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -27,6 +27,7 @@
+ // Modified by irxd on 2026-12-08: PS Vita: Sharper Text & Sprites and the FPS counter stay off by default (upstream 1.1.16 fleet defaults left out).
+ // Modified by irxd on 2026-12-08: PS Vita: song previews of Clone Hero songs stream their stems on the preview worker.
+ // Modified by irxd on 2026-12-08: PS Vita: a Clone Hero song's background video (video_vita.mp4) plays behind the highway, in place of the venue (not with Notes Only).
++// Modified by irxd on 2026-12-08: PS Vita: autoplay's player judges in guitar mode (in joypad mode autoplay missed notes).
+ #include "app.h"
+ 
+ #include <SDL3/SDL.h>
+@@ -1206,7 +1207,18 @@
+         playRules_.slopMs = gd::core::speed::slopMs(rules_.slopMs, songSpeed_);
+         if (!gd::core::speed::isNormalSpeed(songSpeed_) || trackFactor_ != 1.0f)
+             SDL_Log("song speed %.0f %%, track speed x%.2f, hit window %.0f ms", songSpeed_ * 100, double(trackFactor_), double(playRules_.slopMs));
+-        player_ = std::make_unique<Player>(*song_, static_cast<Difficulty>(difficulty_), playRules_, mode, noFail);
++#if defined(__vita__)
++        // PS Vita: autoplay plays guitar-mode input (strums, hammer-ons,
++        // pull-offs, frets held ahead), so its player judges in guitar mode.
++        // The Vita pad's menus start a song in joypad mode, where a fret press
++        // is the hit: there autoplay's pull-offs hit nothing and its held
++        // frets hit early, and it missed notes (hardware, 2026-12-08). Real
++        // input does not play while autoplay is on (Star Power only).
++        const ControllerMode playMode = autoplay ? ControllerMode::Guitar : mode, playMode2 = autoplay ? ControllerMode::Guitar : mode2_;
++#else
++        const ControllerMode playMode = mode, playMode2 = mode2_;
++#endif
++        player_ = std::make_unique<Player>(*song_, static_cast<Difficulty>(difficulty_), playRules_, playMode, noFail);
+         autoplay_ = autoplay ? std::make_unique<Autoplay>(player_->chart()) : nullptr;
+         // Face-off: P1 and P2 own their sections' gems; P2's score is scaled by B0 / B1.
+         player2_.reset();
+@@ -1216,7 +1228,7 @@
+         if (multi_) {
+             int b0 = baseScore(0), b1 = baseScore(1);
+             player_->setFaceOff(0, 1);
+-            player2_ = std::make_unique<Player>(*song_, static_cast<Difficulty>(difficulty_), playRules_, mode2_, true);
++            player2_ = std::make_unique<Player>(*song_, static_cast<Difficulty>(difficulty_), playRules_, playMode2, true);
+             player2_->setFaceOff(1, b1 > 0 ? float(b0) / float(b1) : 1.0f);
+             if (autoplay) {
+                 autoplay_ = std::make_unique<Autoplay>(player_->chart(), 0);
