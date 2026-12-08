@@ -14,7 +14,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   endif()
 endif()
 
-# Our own version (the port's releases: 0.x while it is an alpha). The gd01
+# Our own version (the port's releases, 0.x). The gd01
 # version it is based on is read from upstream's CMakeLists.txt below.
 project(ghvita VERSION 0.3.0 LANGUAGES C CXX)
 include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)

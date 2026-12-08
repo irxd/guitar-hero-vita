@@ -542,7 +542,7 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 - 60 FPS Light, middle ground: keep the neon signs, drop only the light beams and haze (selective `_transparent.view` pieces), if a stage looks too flat. The user found Light's look OK (2026-12-08).
 - ~~Arena headroom in Light~~: done with patch 0070 (2026-12-08), Light 59.9 / 59.7.
 - Venue song load time (~7-8 s; deferred by the user, does not affect play).
-- Release after the user's testing; GitHub Pages last; push only when asked.
+- Release after the user's testing; GitHub Pages last; push only when asked. v0.3.0 drops the "alpha" label (user, 2026-12-08): publish it as a normal GitHub release, not a pre-release.
 - Next version: other GH / RB discs.
 - Next version, if possible: Clone Hero lyrics (issue #5 asks for optional synced lyrics). Read `lyric` / `phrase_start` / `phrase_end` events from `notes.chart` [Events] and the `PART VOCALS` track of `notes.mid`; draw our own phrase line over the stage or video with the current word highlighted (GH1 has no lyrics display); an on/off setting in Enhanced Settings. Listed as a limitation in README and the v0.3.0 notes (2026-12-08).
 - LiveArea keeps the refresh icon as the first focus (no gate means no Start button to focus; no template setting found). The user chose to leave it (2026-12-08).
