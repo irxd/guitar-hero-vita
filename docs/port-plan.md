@@ -254,7 +254,8 @@ P2 status (2026-12-09):
 **Phase P3: Vita bring-up.** Reuse GH Vita's `vita/` layer (vitaGL, SDL3, shader rewrite, MPEG-2 movie
 worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
 
-P3 status (2026-12-09): **the Vita build compiles, links and packs a VPK; not yet run on hardware.**
+P3 status (2026-12-09): **runs on hardware: boot screens, menus, menu music and sound effects, quick play
+(highway, notes, song audio in sync). Frame rate and memory not measured yet.**
 - Build: `tools/build-vita.sh` → `/root/build/gh3vita/gh3vita.vpk` (about 4 MB). `vita/CMakeLists.txt`
   compiles the same sources as the desktop shell through `engine/cmake/gh3_shell_sources.cmake`, which
   picks each file by precedence: dropped, `vita/gd04/<path>` (Vita override), `engine/src/<path>`,
@@ -274,8 +275,24 @@ P3 status (2026-12-09): **the Vita build compiles, links and packs a VPK; not ye
   `GHPV00001` and the name "GH3 PS2 Vita" are placeholders too. Final name and art: the user's call.
 - Hardware loop: `tools/vita-loop.sh` (vitacompanion; set `VITA_IP`). Needs the Vita on the network and
   the PS2 `.iso` copied to `ux0:data/gh3vita/` first (4.3 GB: over USB is quickest).
-- Not done yet, all on hardware: first boot, input layout (buttons → frets), audio output, memory and
-  fps, the P1 items deferred to the play-test, the practice sync, the boot black frame.
+- Hardware findings (first boot, 2026-12-09), each fixed:
+  - vitaGL rejects `GL_PACK_ALIGNMENT` (GL_INVALID_ENUM); the sticky error failed the first texture.
+  - gd04 finds the `.iso` next to the program with `std::filesystem` (`stat`, 32-bit `off_t`), which
+    skips a 4.3 GB file: the platform layer passes the `.iso` in `ux0:data/gh3vita/` as the disc argument.
+  - libstdc++ saw threads as off (its weak `pthread_cancel` reference pulls nothing from `libpthread.a`):
+    `std::async` threw and gd04 fell back to its disc picker without a log line. libpthread is linked
+    whole (`--undefined=pthread_cancel` alone left pthread-embedded's mutexes unusable: crash in
+    `__cxa_guard_acquire`).
+  - VitaSDK's newlib has no C99 printf formats (`%zu`): `vsnprintf` / `snprintf` are wrapped to rewrite them.
+  - gd04's PC enhancements were on by default; Sharper Text & Sprites made the first texture load
+    15.4 s (0.8 s without).
+  - Frets: gd04's joypad table (L2 L1 R1 R2 Cross) leaves green and blue unplayable on the Vita.
+- Bring-up aids (`vita_platform.cpp`, `gl_device.cpp`): `stderr.log` (gd04's fatal messages), start-up
+  steps and every C++ exception in the log (`GH3VITA_TRACE=0` turns them off), and
+  `GH3VITA_WATCHDOG=<s>` (args.txt): when the log stops growing for that long a thread faults, so the
+  crash dump shows the stuck thread.
+- Not done yet, on hardware: frame rate (`GD04_PERF=1`) and memory, the button layout check, the P1
+  items deferred to the play-test, the practice sync, the boot black frame.
 
 Vita-only deviations (labelled; all in `vita/gd04/render/gl_device.cpp` unless said):
 - Shaders are GLSL ES 1.00 with plain uniforms, not GLSL 3.30 with uniform blocks.
@@ -288,6 +305,12 @@ Vita-only deviations (labelled; all in `vita/gd04/render/gl_device.cpp` unless s
 - Dynamic vertex/index buffers are client arrays in CPU memory; static ones are VBOs.
 - Frame pacing is 60 Hz vsync only.
 - The core (Vulkan) device, foreign songs, MIDI input and CHD images are not in the Vita build.
+- First start writes `enhanced.json` with the Vita settings (local backends, every PC enhancement off,
+  GH3's own bloom / particles / self-shadow kept); the player's later changes stay (`vita_platform.cpp`).
+- Joypad frets (`vita/gd04/input/input.cpp`, the user's GH Vita layout, from its patches 0004 / 0050):
+  D-pad Left, L, R, Circle, Cross; strum D-pad Up / Down; Star Power Select; whammy either stick.
+  Outside a song D-pad Left is only Left; in a song Cross, Circle and D-pad Left are only frets
+  (Circle does not pause). GH Vita's Button Layout 2 / 3 choice is not here yet.
 
 **Phase P4: 3D: band, venues, crowd.** `.skin` / `.geom` / `.mdl` (VU1 packets), `.ske` / `.ska`
 animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts. The
@@ -493,3 +516,9 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   The Vita was not reachable (192.168.18.75, the sister's last address), so no hardware run yet.
   Next: the user copies the PS2 `.iso` to `ux0:data/gh3vita/` and starts vitacompanion, then
   `VITA_IP=<ip> tools/vita-loop.sh --install`.
+- 2026-12-09: First hardware runs (user's Vita, vitacompanion). Fixed on the way to the menus: vitaGL's
+  GL_PACK_ALIGNMENT error, the `.iso` lookup (32-bit `off_t`), libstdc++ threads (libpthread whole),
+  newlib's missing `%zu`, the PC enhancements on by default (15 s texture load). User: autosave notice,
+  start screen, menu music and sound effects work; quick play shows the highway and notes on black (no
+  venue until P4) with the song audio. Only 3 frets worked (gd04's L2 L1 R1 R2 Cross table): the
+  user's GH Vita layout is now the default. Next: the user's check of the frets, then fps and memory.
