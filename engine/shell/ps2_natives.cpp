@@ -38,6 +38,17 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
     using qs::Vm;
     auto yes = [](Vm&, ScriptRun&, qb::Struct&) { return true; };
 
+    // The platform is the PS2 the scripts were built for (gd04 answers Xenon). The PS2 scripts
+    // keep the 360's branches, which then stay off: guitar_startup's `switch platform` picks
+    // ButtonsPS2 and the PS2 heap sizes, and memcard_choose_storage_device returns before the 360's
+    // CHECKING popup (it stayed up, focused, after the boot save) [C: PS2 scripts].
+    vm.addNative("GetPlatform", [](Vm&, ScriptRun& run, qb::Struct&) {
+        setLocal(run, "platform", Vm::makeKey(K("ps2")));
+        return true;
+    });
+    vm.addNative("IsXenon", [](Vm&, ScriptRun&, qb::Struct&) { return false; });
+    vm.addNative("IsPS2", yes);
+
     // WaitOneGameFrame: the PS2 scripts' one-frame wait (wait_for_legal_timer and the
     // memory card loops), as gd04's `Wait 1 gameframe`.
     vm.addNative("WaitOneGameFrame", [](Vm&, ScriptRun& run, qb::Struct&) {
@@ -48,6 +59,10 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
     // The memory card, PS2 style (memcard_using_new_save_system = 0): the save is gd04's save
     // file (game/save.h), so the card is always in, has room, and holds the save when it exists.
     vm.addNative("ShowStorageSelector", yes);
+    // The same card stays in and is formatted (ps2_memcard_save_check_status: new_memcard /
+    // not_formatted otherwise) [C: PS2 scripts].
+    vm.addNative("CardIsNew", [](Vm&, ScriptRun&, qb::Struct&) { return false; });
+    vm.addNative("CardIsFormatted", yes);
     vm.addNative("SetSaveFileName", yes);  // the save is gd04's file, whatever the card name
     // GetMemCardDirectoryListing FileType = progress -> totalthps4filesoncard (1: a save to load)
     // [C: memcard_check_for_existing_save].
@@ -66,11 +81,17 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
     });
 
     // HACK_ps2_set/get_saveload_successor_checksum: the flow state a save or load screen goes
-    // on to, kept for start_flow_manager (None when there is none) [C: start_flow_manager].
+    // on to, kept for start_flow_manager and ui_flow_manager_respond_to_action, which replace the
+    // flow state HACK_ps2_saveload_successor with it (None when there is none) [C: PS2 scripts].
+    // The state comes as an unnamed key (`<arg> state`, `$None`), which Vm::positional skips as a flag.
     static uint32_t successor = K("None");
     vm.addNative("HACK_ps2_set_saveload_successor_checksum", [](Vm&, ScriptRun&, qb::Struct& p) {
-        const qb::Value* v = Vm::positional(p);
-        successor = v && (v->type == qb::Type::Key || v->type == qb::Type::KeyPtr) ? v->key : K("None");
+        successor = K("None");
+        for (const qb::Item& it : p.items)
+            if (it.name == 0 && (it.value.type == qb::Type::Key || it.value.type == qb::Type::KeyPtr)) {
+                successor = it.value.key;
+                break;
+            }
         return true;
     });
     vm.addNative("HACK_ps2_get_saveload_successor_checksum", [](Vm&, ScriptRun& run, qb::Struct&) {

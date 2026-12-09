@@ -56,36 +56,60 @@ equal to the 360's; audio decoded to WAV; tools in `tools/ps2/`.
 - **Gate P2:** GH3's own menus and highway from the disc, on desktop.
 
 P2 status (2026-12-09):
-- **gh3shell** (`-DGH3_SHELL=ON`, `engine/README.md`): gd04's whole engine, 99 of its files compiled
-  unchanged, on our PS2 data layer. It boots GH3's PS2 scripts to the main menu: gd04's `--walktest boot`
-  passes (bootup_sequence → PS2 autosave notice → no save → save created → using guitar controller →
-  press any button → main_menu_fs, 16 s headless).
+- **gh3shell** (`-DGH3_SHELL=ON`, `engine/README.md`) is gd04's whole engine, 99 of its files compiled
+  unchanged, on our PS2 data layer. It runs GH3's PS2 scripts through gd04's own walk tests:
+  - `--walktest boot` passes: bootup_sequence → PS2 autosave notice → no save → save created → using
+    guitar controller → press any button → main_menu_fs (16 s headless).
+  - **`--walktest quickplay` passes:** main menu → difficulty → setlist → Slow Ride with the PS2 audio
+    (audio clock +1.7 ms at the first gem) → song over → win → Top Rockers (name focus) → PS2 autosave →
+    setlist. 0 black frames.
+  - Still without the game's textures; see "Open" below.
 - How gd04 is reused without editing it:
   - Our files replace gd04's by path: data/disc, pak, qb, font, texture; game/chart; script/globals and
-    bytecode.
+    bytecode; audio/song_stream (`.h` and `.cpp`: the IMF through our MSVp reader, stems reordered to
+    gd04's guitar, rhythm, song).
   - Shell-only modified copies go in `engine/shell/gd04/<path>` (tests/walk.cpp: the PS2 boot).
   - gd04's `natives_flow.cpp` is compiled with `addFlowNatives` renamed; `engine/shell/ps2_natives.cpp`
     wraps it.
-  - gd04 sources that would include upstream's `data/disc.h` through the same-folder lookup (app.cpp,
-    main.cpp) are compiled from a verbatim copy in the build tree, so one `Disc` layout is used throughout.
+  - gd04 sources that would include upstream's `data/disc.h` or `audio/song_stream.h` through the
+    same-folder lookup (app.cpp, main.cpp) are compiled from a verbatim copy in the build tree, so one
+    layout of each is used throughout.
 - PS2 findings:
   - **QScript opcode 0x4C is `!=`** (the 360's wide string; the 360 writes 0x4D). All 6,341 PS2 scripts
     tokenize so; before, 30 failed, `start_flow_manager` among them.
+  - **Platform answers are the PS2's**: GetPlatform `ps2`, IsXenon false, IsPS2 true. gd04 answers
+    Xenon. The PS2 scripts keep the 360's branches, and with them on, the 360's CHECKING popup stayed up
+    and the 360 button font was chosen.
+  - The PS2 memory card flow (`memcard_using_new_save_system = 0`) runs on gd04's save file. After a
+    save, `HACK_ps2_saveload_successor` is a placeholder flow state that `ui_flow_manager_respond_to_action`
+    swaps for the state kept by `HACK_ps2_set_saveload_successor_checksum`.
   - gd04's 360 paths map to the PS2 layout in `Disc` (`DATA/COMPRESSED/` dropped, `.xen`→`.ps2`,
     `<dir>/<x>.pak`→`<dir>/<x>/<x>.pak`, then a unique file name); misses are logged once.
-  - Fonts: 5 `.fnc` members in `zones/global` (`docs/ps2-fonts.md`). Pak presents them as gd04's `.fnt`;
-    `text_a1` (gd04's fallback, not on the PS2) is a second name for `text_a4`, the PS2's `missing_font`.
-  - The PS2 memory card flow (`memcard_using_new_save_system = 0`) runs on gd04's save file.
+  - Fonts: 5 `.fnc` members in `zones/global` (`docs/ps2-fonts.md`, helper agent P2b). Pak presents
+    them as gd04's `.fnt`; `text_a1` (gd04's fallback, not on the PS2) is a second name for `text_a4`,
+    the PS2's `missing_font`.
+  - Textures (`docs/ps2-textures.md`, helper agent P2a): 3,833 containers, 5,822 textures decode with
+    0 failures (re-run by the main session).
+    - `.img` is linear (never swizzled).
+    - `.tex` / `.stex` dictionaries (v6) are often pre-swizzled; they are decoded through a model of GS
+      VRAM.
+    - PS2 `.img` pak entries have no name, so they are keyed by the header's `qbkey("<name>.img.ps2")`.
   - Menu art is per flow state: `pak/flow_state/<state>/<state>.pak.ps2` (1,526 `.img`), loaded by
-    `SetPakManCurrentBlock`. gd04 has no such loading yet.
+    `SetPakManCurrentBlock`.
 - Open:
-  - textures (helper agent P2a);
-  - per-flow-state texture paks;
-  - gd04's texture cache reads PS2 scene/model members as 360 ones (errors logged);
-  - PS2 loader natives answered as stubs (`ps2_natives.cpp`);
-  - `UNHANDLED arithmetic on key and key` in setup_songtags and other setup scripts;
-  - SFX and music through gd04's FSB paths (the PS2 has SFX.WAD / IMF);
-  - quick play → song → results.
+  - Wire the PS2 textures into gd04's texture cache:
+    - `.img` keyed by header name;
+    - `.tex` / `.stex` through `decodeTexDict`;
+    - per-flow-state paks on `SetPakManCurrentBlock`;
+    - no 360 scene path on PS2 models (P4).
+  - PS2 loader natives answered as stubs, listed in `ps2_natives.cpp` and logged.
+  - Unhandled natives:
+    - menu music: PreloadSoundStream, StopSoundStream, EnableMenuMusic, SetMenuMusicVolume,
+      GetRandomArrayElement;
+    - GetLanguage, ClearSceneGraph, HackSetReverbPlease, GetHeapSize, memdeleteheap.
+  - SFX (SFX.WAD VAGp) and setlist previews (ISF) through gd04's FSB paths.
+  - Not PS2-specific: gd04 logs the same `UNHANDLED arithmetic` lines in setup_songtags and other setup
+    scripts on the 360 disc; left as upstream.
 
 **Phase P3: Vita bring-up.** Reuse GH Vita's `vita/` layer (vitaGL, SDL3, shader rewrite, MPEG-2 movie
 worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
@@ -252,3 +276,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-09: **Phase P2 started.** P1's open items deferred to the Vita play-test (user). Fonts done
   (helper agent P2b). gh3shell boots GH3's PS2 scripts to the main menu (gd04 boot walk passes); the
   PS2 opcode 0x4C is `!=`. Texture decoder in progress (helper agent P2a). Status under Phase P2.
+- 2026-12-09: Textures done (helper agent P2a: 5,822 textures, 0 failures, re-run here). gd04's
+  **quick-play walk passes on the PS2 disc** (boot → menus → song with PS2 audio → results → autosave →
+  setlist). PS2 platform answers, memory card and save-successor natives added. Next: the textures in
+  gd04's texture cache (per-flow-state paks), then SFX and menu music.
