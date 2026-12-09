@@ -122,6 +122,32 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
         setLocal(run, "totalthps4filesoncard", Vm::makeInt(st.saveExists ? 1 : 0));
         return true;
     });
+    // The save's stamp, globaltag_checksum: ps2_memcard_load compares it before and after a load, and
+    // takes a save whose stamp differs for another version's (no save, and the tags cleared). Saves
+    // made before the engine could work the stamp out have none: they take the running one.
+    qs::Native gd04Load = vm.native(K("LoadFromMemoryCard"));
+    vm.addNative("LoadFromMemoryCard", [gd04Load](Vm& v, ScriptRun& run, qb::Struct& p) {
+        const uint32_t tag = K("globaltag_checksum");
+        const qb::Struct running = v.globalTags[tag];
+        v.globalTags[tag] = {};
+        const bool ok = gd04Load && gd04Load(v, run, p);
+        qb::Struct& now = v.globalTags[tag];
+        const qb::Value* stamp = now.find(tag);
+        if (!ok) now = running;
+        else if (!stamp || stamp->type != qb::Type::Key) {
+            SDL_Log("save: loaded, from before the save stamp: kept");
+            now = running;
+        } else {
+            SDL_Log("save: loaded");
+        }
+        return ok;
+    });
+    vm.addNative("ClearGlobalTags", [](Vm& v, ScriptRun&, qb::Struct&) {
+        SDL_Log("save: the tags cleared (ClearGlobalTags)");
+        v.globalTags.clear();
+        v.globalTagSections.clear();
+        return true;
+    });
     // GetMemCardSpaceRequired / Available -> SpaceRequired / SpaceAvailable [C: ps2_memcard_check_for_space].
     vm.addNative("GetMemCardSpaceRequired", [](Vm&, ScriptRun& run, qb::Struct&) {
         setLocal(run, "SpaceRequired", Vm::makeInt(1));

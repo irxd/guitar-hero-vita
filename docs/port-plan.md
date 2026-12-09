@@ -563,3 +563,9 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   ours computes it (`engine/shell/ps2_natives.cpp`, `addPs2UiNatives`). The PS2's memory card warnings, audio
   settings (unchanged on screen) and the multiplayer mode menu use it (the last not looked at yet). Checked on
   the PC (options walk, screenshots). Known: the warning's text shows the PS2's `^` marks.
+- 2026-12-10 (later): **The save was refused at every start** (found after the user's "Save not found"
+  screenshot; on the PC too). `ps2_memcard_load` compares `globaltag_checksum` before and after the load; the
+  scripts add it up from names (`setup_globaltags`), which gd04 could not do, so it never matched. Fixed:
+  name + name in `engine/shell/gd04/script/vm.cpp`; `ClearGlobalTags` added, and saves without the stamp kept
+  (`engine/shell/ps2_natives.cpp`). PC: boot walk with a kept save loads it, also the user's Vita save.
+  Known: `save.json.bak` is 0 bytes on the Vita (the backup copy fails); `SetStereoSound` missing.
