@@ -133,6 +133,7 @@ std::vector<Item> buildItems(qs::Vm& vm) {
          "press plays the note by itself: strumming is optional. Buttons changed in Gamepads override this.",
          {{"1", "Layout 1"}, {"2", "Layout 2"}, {"3", "Layout 3 (PS2)"}}},
 #endif
+#if !defined(__vita__)  // menu taps are always on; no mouse, no phone shake
         {Kind::Check, "mouse", "Enable Mouse Selection", true,
          "Point at a menu entry to highlight it and click to choose it; a right click goes back and the mouse wheel "
          "scrolls lists. The help bar's buttons (SELECT, BACK, UP / DOWN, GAMEPADS, ENHANCED) are clickable too. The "
@@ -146,6 +147,7 @@ std::vector<Item> buildItems(qs::Vm& vm) {
          "lane at the bottom of the highway when its note arrives: it plays the fret and the strum at once (hold the "
          "finger for long notes, several fingers for chords). Two fingers above the highway deploy Star Power; the top "
          "corner pauses. Its settings are in Gamepads > Player 1 > Customize inputs."},
+#endif
         {Kind::Button, "calibrate", "Audio / Video Calibration", true,
          "Measures your setup's delay so notes are judged and drawn in time. First strum (or press green) on each tick "
          "you HEAR, then on each flash you SEE, 8 times each. Back cancels."},

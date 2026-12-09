@@ -294,6 +294,10 @@ void EnhancedStore::load(const std::string& dir) {
 }
 
 std::string EnhancedStore::get(const std::string& key) const {
+#if defined(__vita__)
+    // PS Vita: the touch screen always works the menus (input.cpp; taps go the mouse's way).
+    if (key == "touch" || key == "mouse") return "on";
+#endif
     auto it = values_.find(key);
     return it != values_.end() ? it->second : enhancedDefault(key);
 }

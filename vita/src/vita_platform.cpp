@@ -26,6 +26,7 @@
 #include <psp2/power.h>
 #include <vitaGL.h>
 
+#include <malloc.h>
 #include <strings.h>
 
 #include <cstdarg>
@@ -104,6 +105,17 @@ void initVitaGl() {
     gVglReady = true;
     SDL_Log("vita: vitaGL ready: %s / %s; free VRAM %u KB, RAM %u KB", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
             reinterpret_cast<const char*>(glGetString(GL_VERSION)), unsigned(vglMemFree(VGL_MEM_VRAM) >> 10),
+            unsigned(vglMemFree(VGL_MEM_RAM) >> 10));
+}
+
+void logMemory() {
+    static const bool on = SDL_getenv("GD04_PERF") != nullptr;
+    static uint64_t nextMs = 0;
+    if (!on || SDL_GetTicks() < nextMs) return;
+    nextMs = SDL_GetTicks() + 10000;
+    const struct mallinfo m = mallinfo();
+    SDL_Log("vita: memory: heap %u KB in use, %u KB peak, of %u KB; vitaGL free: VRAM %u KB, RAM %u KB", unsigned(m.uordblks) >> 10,
+            unsigned(m.arena) >> 10, unsigned(_newlib_heap_size_user) >> 10, unsigned(vglMemFree(VGL_MEM_VRAM) >> 10),
             unsigned(vglMemFree(VGL_MEM_RAM) >> 10));
 }
 

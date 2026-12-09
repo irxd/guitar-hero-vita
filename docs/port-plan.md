@@ -276,7 +276,8 @@ P3 status (2026-12-09): **runs on hardware: boot screens, menus, menu music and 
 - Hardware loop: `tools/vita-loop.sh` (vitacompanion; set `VITA_IP`). Needs the Vita on the network and
   the PS2 `.iso` copied to `ux0:data/gh3vita/` first (4.3 GB: over USB is quickest).
 - Hardware findings (first boot, 2026-12-09), each fixed:
-  - vitaGL rejects `GL_PACK_ALIGNMENT` (GL_INVALID_ENUM); the sticky error failed the first texture.
+  - vitaGL's `glPixelStorei` takes only `GL_UNPACK_ROW_LENGTH`; the alignments (pack and unpack) are
+    GL_INVALID_ENUM, and the sticky error failed the first texture. Both calls are gone.
   - gd04 finds the `.iso` next to the program with `std::filesystem` (`stat`, 32-bit `off_t`), which
     skips a 4.3 GB file: the platform layer passes the `.iso` in `ux0:data/gh3vita/` as the disc argument.
   - libstdc++ saw threads as off (its weak `pthread_cancel` reference pulls nothing from `libpthread.a`):
@@ -530,3 +531,14 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   (all our builds). PC test of the judge: buttons 1-2 frames apart hit 0 of 3 chords before, 3 of 3 now
   when pressed inside the window. Button Layouts 1 / 2 / 3 added. Both not yet checked on hardware (Vita
   unreachable). Next: the user's check, then fps (`GD04_PERF=1`) and memory.
+- 2026-12-10 (later): User's check: chords work. Song frame rate (one song, *Knights of Cydonia* Medium,
+  no venue, `GD04_PERF=1`): 59-60 fps while playing, about 15 of 16.4 ms waiting for the screen; single
+  frames of 40-120 ms around the intro and the pauses, one of 553 ms at the start. Memory at the boot
+  notice: heap 30 of 224 MB (now logged every 10 s as `vita: memory`); in a song not measured yet.
+  Built, not yet checked by the user: the pause menu takes Cross / Circle (the Vita guards took a paused
+  song for a song being played); the menus use the same buttons in every Button Layout (Square = blue =
+  ENHANCED, Triangle = yellow, R = orange); the touch screen works the menus and the pause menu (tap =
+  choose, the help bar's buttons too, drag = scroll), never the song. Vita deviations: touch and mouse
+  settings always on and, with Shake for Whammy, left out of Enhanced; no on-screen touch buttons; the
+  "press any button" screen still needs a button. The 0x0500 GL error is gone (see the hardware findings).
+  Next: the user's check of these, layouts 2 / 3, the rear touchpad.

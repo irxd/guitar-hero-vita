@@ -333,15 +333,15 @@ bool VitaDevice::init(std::string& error) {
     info_.s3tc = false, info_.rgtc = false;  // decoded on the CPU (to look at with the models' textures, P4)
     SDL_Log("render: vitaGL %s on %s (%dx%d, BC formats CPU-decoded)", info_.version.c_str(), info_.gpu.c_str(), vita::kScreenWidth,
             vita::kScreenHeight);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    // No GL_PACK_ALIGNMENT: vitaGL rejects it (GL_INVALID_ENUM, hardware 2026-12-09), and readPixels
-    // reads RGBA rows, aligned anyway. Errors the setup calls leave would fail the next texture.
+    // No glPixelStorei: vitaGL takes only GL_UNPACK_ROW_LENGTH and answers any other name, the
+    // alignments included, with GL_INVALID_ENUM. Rows are tightly packed in vitaGL anyway.
+    // An error left here would fail the next texture, so any is read and logged.
     for (int i = 0; i < 8; ++i) {
         const GLenum e = glGetError();
         if (e == GL_NO_ERROR) break;
         SDL_Log("render (vita): setup left GL error 0x%04x", unsigned(e));
     }
-    trace("pixel store set");
+    trace("GL errors read");
     const uint8_t whitePixel[4] = {255, 255, 255, 255};
     TexLevel level{whitePixel, 4};
     white_ = createTexture({1, 1, 1, TexFormat::RGBA8, TexKind::Tex2D}, &level, error);
@@ -833,6 +833,7 @@ void VitaDevice::endFrame() {
     vglSwapBuffers(GL_FALSE);
     perf_.presentNs += SDL_GetTicksNS() - start;
     ++perf_.frames;
+    vita::logMemory();
     target_ = {};
 }
 

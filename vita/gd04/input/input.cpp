@@ -835,6 +835,23 @@ void Input::handle(const SDL_Event& e, std::vector<InputEvent>& out) {
         if (SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE) break;  // the rear touchpad
 #endif
         if (touch_) touchMotion(e.tfinger);
+#if defined(__vita__)
+        // PS Vita: a finger dragged up or down in the menus scrolls them, the
+        // list following the finger.
+        if (auto it = fingers_.find(e.tfinger.fingerID); it != fingers_.end() && fingers_.size() == 1 && (!inGame() || menuOverSong_)) {
+            constexpr float kRow = 45;  // menu units a step
+            static uint64_t dragNs = 0;
+            static float dragY = 0;
+            const Finger& fg = it->second;
+            if (fg.downNs != dragNs) dragNs = fg.downNs, dragY = fg.y0;
+            while (fg.moved && fg.fret < 0 && std::abs(fg.my - dragY) >= kRow) {
+                const Action a = fg.my < dragY ? Action::Down : Action::Up;
+                dragY += fg.my < dragY ? -kRow : kRow;
+                emit(out, a, true, e.tfinger.timestamp, ControllerMode::Joypad, 0);
+                emit(out, a, false, e.tfinger.timestamp, ControllerMode::Joypad, 0);
+            }
+        }
+#endif
         break;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
@@ -1112,8 +1129,25 @@ void Input::update(Pad& p, uint64_t ts, std::vector<InputEvent>& out) {
         p.whammyAxis = std::max(p.whammyAxis, whammyDeadzone(x));  // A5: named deadzone
     }
     auto was = p.down;
+#if defined(__vita__)
+    // PS Vita: the frets follow the button layout only where notes are played (a
+    // song that is not paused; Enter Cheat's chords). In the menus they are the
+    // same buttons in every layout: Square is blue (ENHANCED), Triangle yellow
+    // (GAMEPADS), R orange; Cross and Circle are the select / back helpers below.
+    // Otherwise Circle was both Back and layout 1's blue fret: it opened Enhanced
+    // and closed it again.
+    const bool playing = (inGame() && !menuOverSong_) || menuFrets_.active;
+#endif
     for (size_t c = 0; c < size_t(Control::Count); ++c) {
         bool now = false;
+#if defined(__vita__)
+        if (joypad && !playing && c >= size_t(C::Green) && c <= size_t(C::Orange)) {
+            p.down[c] = (Control(c) == C::Yellow && p.buttons[SDL_GAMEPAD_BUTTON_NORTH]) ||
+                        (Control(c) == C::Blue && p.buttons[SDL_GAMEPAD_BUTTON_WEST]) ||
+                        (Control(c) == C::Orange && p.buttons[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER]);
+            continue;
+        }
+#endif
         for (const Source& s : b[c]) {
             // A2: an axis-bound Gyro (the tilt) is driven per frame by poll()'s
             // tilt debounce - a held tilt sends no events - so this event pass
@@ -1121,13 +1155,8 @@ void Input::update(Pad& p, uint64_t ts, std::vector<InputEvent>& out) {
             // button) stays instant here.
             if (Control(c) == C::Gyro && (s.kind == Kind::AxisPos || s.kind == Kind::AxisNeg || s.kind == Kind::AxisAny)) continue;
 #if defined(__vita__)
-            // PS Vita: outside a song a D-pad fret (green on D-pad Left) is only
-            // its direction: the menus take a green fret as select.
-            if (!inGame() && c >= size_t(C::Green) && c <= size_t(C::Orange) && s.kind == Kind::Button &&
-                s.index >= SDL_GAMEPAD_BUTTON_DPAD_UP && s.index <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
-                continue;
-            // Likewise a strum on L / R (Button Layout 2): a strum is also the menus' Up / Down.
-            if (!inGame() && (c == size_t(C::StrumUp) || c == size_t(C::StrumDown)) && s.kind == Kind::Button &&
+            // PS Vita: no strum on L / R (Button Layout 2) in the menus, where a strum is Up / Down.
+            if (!playing && (c == size_t(C::StrumUp) || c == size_t(C::StrumDown)) && s.kind == Kind::Button &&
                 (s.index == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || s.index == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
                 continue;
 #endif
@@ -1174,7 +1203,7 @@ void Input::update(Pad& p, uint64_t ts, std::vector<InputEvent>& out) {
         if (help[k] != p.helper[k]) {
             p.helper[k] = help[k];
 #if defined(__vita__)
-            if (inGame() && isFret(kHelpButton[k])) continue;
+            if (playing && isFret(kHelpButton[k])) continue;
 #endif
             if (p.slot >= 0 || !inGame() || kHelp[k] == Action::Back) emit(out, kHelp[k], help[k], ts, ControllerMode::Joypad, std::max(p.slot, 0));
         }
@@ -1294,7 +1323,9 @@ std::string Input::guidOf(const std::string& id) const {
 std::vector<Input::Device> Input::devices() const {
     std::vector<Device> d;
     d.push_back({"keyboard", "Keyboard", profileName(Profile::Keyboard), keyboardSlot()});
+#if !defined(__vita__)  // the touch screen only works the menus: nothing to set
     if (touch_) d.push_back({"touch", "Touch Screen", "Touch: taps, lanes, swipes, on-screen buttons", 0});
+#endif
     std::vector<SDL_JoystickID> ids;
     for (const auto& [id, p] : pads_) ids.push_back(id);
     std::sort(ids.begin(), ids.end());
@@ -1658,6 +1689,9 @@ void Input::resetTouchOptions() {
 
 std::vector<Input::TouchButton> Input::touchButtons() const {
     std::vector<TouchButton> b;
+#if defined(__vita__)
+    return b;  // PS Vita: the real buttons are there
+#endif
     if (!touch_ || touchOpt_[0] == 2 || (touchOpt_[0] == 0 && !touchUsed_)) return b;
     if (inGame()) {
         if (touchOpt_[3] == 0) b.push_back({Action::Start, 1280 - 42, 46, kPauseR});
@@ -1692,7 +1726,13 @@ void Input::touchMotion(const SDL_TouchFingerEvent& f) {
 
 void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<InputEvent>& out) {
     const uint64_t ts = f.timestamp;
+#if defined(__vita__)
+    // PS Vita: the screen works the menus (the pause menu too), not the song.
+    const bool game = inGame() && !menuOverSong_;
+    if (down && game) return;
+#else
     const bool game = inGame();
+#endif
     if (!down) {  // lifted or cancelled
         auto it = fingers_.find(f.fingerID);
         if (it == fingers_.end()) return;
