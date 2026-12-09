@@ -2,6 +2,7 @@
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: loads the PS2 pak/qb.pak.ps2 (+ its .pab).
 #include "script/globals.h"
+#include "script/bytecode.h"
 #include "script/pc_strings.h"
 
 #include "data/disc.h"
@@ -11,7 +12,51 @@
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_timer.h>
 
+#include <cstring>
+#include <cstdlib>
 #include <exception>
+#include <memory>
+#include <utility>
+
+namespace {
+
+// Moves one fixed position in a script's bytecode: every pair (x, y) becomes (toX, toY).
+// A script that no longer has it is logged, and drawn as the disc has it.
+void movePair(Globals& g, uint32_t script, float x, float y, float toX, float toY) {
+    qb::Value* v = g.find(script) ? g.ensure(script) : nullptr;
+    int moved = 0;
+    if (v && v->type == qb::Type::Script && v->script) {
+        auto fixed = std::make_shared<qb::ScriptCode>(*v->script);
+        uint8_t from[9], to[9];
+        from[0] = to[0] = uint8_t(qs::kPair);
+        std::memcpy(from + 1, &x, 4), std::memcpy(from + 5, &y, 4);  // little-endian, as the PS2 and our targets
+        std::memcpy(to + 1, &toX, 4), std::memcpy(to + 5, &toY, 4);
+        Bytes& c = fixed->code;
+        for (size_t i = 0; i + sizeof from <= c.size(); ++i)
+            if (std::memcmp(&c[i], from, sizeof from) == 0) std::memcpy(&c[i], to, sizeof to), ++moved;
+        if (moved) v->script = fixed;
+    }
+    if (!moved) SDL_Log("scripts: %08x has no (%g, %g) to move", unsigned(script), double(x), double(y));
+}
+
+// The menus' look, where the PS2's own numbers draw badly here.
+void fixMenuLayout(Globals& g) {
+    // The button bar: the script puts each pill's right end 0.4 of its height inside the
+    // body, whose square corners then show behind the round end. It belongs on the body's edge.
+    movePair(g, qbkey::key("user_control_build_pills"), -1.0f, -0.5f, 0.0f, -0.5f);
+#if defined(__vita__)
+    const bool padGlyphs = true;  // as data/font.cpp
+#else
+    const bool padGlyphs = std::getenv("GH3_PAD_GLYPHS") != nullptr;
+#endif
+    // The setlist tabs: the pad's round buttons are wider than the frets they replace, and
+    // ran into the tabs' words.
+    if (padGlyphs)
+        for (auto [x, y] : {std::pair{260.0f, 65.0f}, std::pair{580.0f, 90.0f}, std::pair{830.0f, 110.0f}, std::pair{830.0f, 150.0f}})
+            movePair(g, 0xbea8c597u, x, y, x - 14.0f, y);
+}
+
+}  // namespace
 
 void Globals::add(const qb::File& file) {
     for (const qb::Section& s : file.sections) values_[s.name] = s.value;
@@ -31,6 +76,7 @@ void Globals::load(const Disc& disc) {
             auto span = pak.data(e);
             add(qb::decode(span.first, span.second));
         }
+        fixMenuLayout(*this);
         pcstrings::applyToGlobals(*this);  // PC wording (GD04-039)
     } catch (const std::exception& ex) {
         SDL_Log("scripts: pak/qb.pak.ps2: %s", ex.what());

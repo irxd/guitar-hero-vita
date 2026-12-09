@@ -549,3 +549,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   up / down (`engine/src/data/font.cpp`; on a PC `GH3_PAD_GLYPHS=1`). Vita deviation. Checked on the PC
   (quick-play walk and screenshots). User's decision: Cross selects and Circle goes back in the menus,
   whatever the Button Layout. Cosmetic: the setlist tabs' wider glyphs touch their text.
+- 2026-12-10 (later): Two fixes from the user's Vita screenshot, both fixed positions in the disc's scripts,
+  changed as they load (`engine/src/script/globals.cpp`, `fixMenuLayout`): the button bar's right pill ends
+  (`user_control_build_pills` puts them inside the body, whose square corners showed; all builds), and the
+  setlist tabs' icons 14 units to the left (pad icons only). Checked on the PC (quick-play walk, screenshots).
