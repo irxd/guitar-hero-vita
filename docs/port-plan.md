@@ -129,8 +129,9 @@ P2 status (2026-12-09):
       - the setlist on its PS2 paper art;
       - the song with the PS2's gems, star gems, now-bar buttons, strings, fretbars and score, on Axel's
         highway.
-    - Still to do:
-      - `.stex` dictionaries;
+    - Checked: **`.stex` is model-only** (908 textures in model, zone and oogame paks; none of
+      their keys is a name the scripts use). Nothing in P2 asks for them; they come with the models
+      in P4 (`docs/ps2-textures.md`).
     - Done: **the button bar.** Its wording and text font were already the PS2 scripts' own; its
       fret and strum glyphs were missing. gd04 draws `\b<n>` from `buttonsxenon`, which the PS2
       scripts also name, but the disc only has `buttonsps2`: the pak reader adds that second name
@@ -160,7 +161,9 @@ P2 status (2026-12-09):
 worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
 
 **Phase P4: 3D: band, venues, crowd.** `.skin` / `.geom` / `.mdl` (VU1 packets), `.ske` / `.ska`
-animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts.
+animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts. The
+models' textures: `.stex` / `.tex` dictionaries (decoded; keyed by record key; whether their rows
+are bottom-up like `.img` is still open).
 **Gate P4:** one venue with the band at 30+ FPS on hardware.
 
 **Phase P5: the rest.** Career (tiers, encores, boss battles), co-op, face-off, battle, practice (the
@@ -340,3 +343,5 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   The last unhandled natives answered. Next: the button bar, `.stex`, a pass over the other menus.
 - 2026-12-09: Button bar done: the PS2's button font under the name gd04 draws glyphs from; help
   bar and setlist tabs show the PS2's fret and strum buttons. Next: `.stex`, a pass over the other menus.
+- 2026-12-09: `.stex` checked: model skins only, nothing 2D asks for them; moved to P4. Next: a
+  pass over the other menus (career, options, multiplayer, training) to close P2.

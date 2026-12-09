@@ -150,6 +150,11 @@ as CT16 13, T4/CT16 direct 1, CT16 1. 814 textures have mips (2-6 levels).
   the desc's as the short name; the texture cache registers both. The same scripts load the
   guitarist and venue `.tex` / `.skin` / `.ske` (Phase P4).
 - `.tex` / `.stex`: `Texture::key` = record key (as gd04's 360 `.tex`).
+- `.stex` is model-only (C): its 908 textures are in model paks (guitars 566, basses 93, guitarists
+  85, microphones, drums, band) and next to `.mdl` models in the zones and `pak/oogame`. None of
+  their 354 record keys matches a name in the PS2 names table (the scripts' and data's strings), so
+  no 2D element can ask for one; only a model's material can (Phase P4). gd04's texture cache
+  skips `.stex` members, so they cost nothing until then.
 
 ## Open questions
 
