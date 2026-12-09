@@ -6,14 +6,18 @@
 //   - loads every song chart (songs/<id>.pak.ps2 except *_gfx / *_sfx) and counts the notes the way
 //     tools/ps2/chart_compare.py does (expect 423,237);
 //   - decodes every QB file (.qb / .mqb / .sqb / .nqb) in every .pak.ps2 (expect 1,439, 0 bad, 0 unused bytes);
-//   - every guitarist body pak links gd04's highway material to its highway image.
+//   - every guitarist body pak links gd04's highway material to its highway image;
+//   - every listed song's audio opens as six MSVp channels (87; 2 sync tests have none; 8 with a shorter stem).
 // Exit 0 only when every check passes.
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <string>
 #include <vector>
 
+#include "audio/msv.h"
+#include "audio/song_player.h"
 #include "data/disc.h"
 #include "data/pak.h"
 #include "data/qb.h"
@@ -125,6 +129,43 @@ int main(int argc, char** argv) {
         check(charts == 90 && chartFail == 0, "90 song paks load");
         check(songChartFail == 0, "every listed song has a chart");
         check(notes == 423237, "423,237 notes (tools/ps2/chart_compare.py)");
+
+        // Every listed song's audio opens as six channels; 8 have a stem shorter than the others.
+        // Only sync-test songs (synctest*) may have none on the disc.
+        size_t audioOk = 0, uneven = 0, noAudio = 0, audioFail = 0;
+        for (const SongInfo& s : songs.songs()) {
+            MsvSource src;
+            MsvStream msv;
+            std::string err;
+            if (!songAudioSource(*disc, s.name, SongAudio::Kind::Song, src, err)) {
+                if (s.name.rfind("synctest", 0) == 0) {
+                    ++noAudio;
+                } else {
+                    ++audioFail;
+                    std::printf("  song %s audio: %s\n", s.name.c_str(), err.c_str());
+                }
+                continue;
+            }
+            if (!msv.open(src, err) || msv.channels() != 6) {
+                ++audioFail;
+                std::printf("  song %s audio: %s\n", s.name.c_str(), err.empty() ? "not 6 channels" : err.c_str());
+                continue;
+            }
+            ++audioOk;
+            // Each channel's ADPCM byte count, at 0x0C of its header (block k).
+            uint8_t h0[16], h[16];
+            src.read(0, h0, 16);
+            for (int k = 1; k < 6; ++k) {
+                src.read(uint64_t(k) * MsvStream::kBlock, h, 16);
+                if (std::memcmp(h0 + 12, h + 12, 4) != 0) {
+                    ++uneven;
+                    break;
+                }
+            }
+        }
+        std::printf("song audio: %zu of %zu open (6 channels), %zu with uneven stems, %zu sync tests without\n", audioOk,
+                    songs.songs().size(), uneven, noAudio);
+        check(audioFail == 0 && audioOk == 87 && uneven == 8, "every song's audio opens (87; 8 with uneven stems)");
 
         // Every QB in every pak.
         t0 = std::chrono::steady_clock::now();

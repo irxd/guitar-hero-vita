@@ -151,6 +151,56 @@ P2 status (2026-12-09):
       song-preview natives (entry points renamed in CMake) and adds the PS2 stream natives.
     - Not yet: practice-speed streams, encore / venue-intro streams, `global_sfx_addresses_ps2`
       (a second table whose data file is not found).
+  - **Menu pass** (gd04's walk tests run on the PS2 scripts, with screenshots of each screen; shots in
+    the scratchpad only). Where the PS2 flow differs from the 360's, the walk in
+    `engine/shell/gd04/tests/walk.cpp` follows the PS2 (each change cites the PS2 script):
+    - Results art: the PS2 newspaper's photo is a texture of its own,
+      `Mag_Photo_Guitarist_<name>_Outfit<o>_Style<s>`, which each guitarist's body pak names in its
+      loader script (`images\MagPhotos\photo_<x>_<n>.img`). The pak reader already gives it that name;
+      `check:mag_photo` now accepts it. Career, battle and face-off show the player's photo.
+    - Options: the PS2 menu is AUDIO, VIDEO, CONTROLLER, MANAGE BAND, SAVE / LOAD, VIDEOS, THE STORE,
+      TOP ROCKERS, CHEATS; CALIBRATE LAG is inside VIDEO.
+    - **Guitar select:** the PS2 builds its model and finish lists in C (`select_guitar_build_brand_array`,
+      `select_guitar_build_finish_array`; scripts of those names on the 360, none on the PS2 disc).
+      Without them the finish list read "Brand Not Found!!!". `shell/ps2_natives.cpp` implements both
+      from the 360 scripts' behaviour. The three free guitars have one finish each, so choosing one
+      returns to the hub.
+    - Setlist tabs: the PS2 has no DOWNLOADS tab (two `change_tab` handlers).
+    - Practice section preview: the PS2's `preload_song` asks `SongLoadFSB` first (now answered from
+      the song's IMF); its `begin_song` has no unpause (`StartPreLoadedStream` now starts gd04's
+      preview stream); and at a slower speed its `end_song` stops only player 1's stream with
+      `StopSoundStream` (now stops gd04's preview) (`docs/ps2-sound.md`).
+    - **Song paks' QBs:** the PS2 types a song pak's QB files `.mqb` (the 360: `.qb`), and the 360's
+      `songs/<id>_song.pak` is the PS2's `songs/<id>.pak`. Neither matched, so `load_songqpak` and
+      the song's start loaded none of the song's globals: the practice sections had no markers (the
+      preview always began at 0). `Pak` now presents them as `.qb` and `Disc` maps the name.
+    - **Logging:** gd04's VM prints its once-only messages (`UNHANDLED call` among them) only with
+      `GD04_UILOG=1`. The walks are now run with it; without it, the two guitar-list calls above went
+      unseen.
+    - **Song audio with uneven stems:** 8 of the 87 song IMFs have a stem up to ~4 s shorter than the
+      others (Barracuda by 6 frames). The reader refused them ("channel differs in size"), so those
+      songs could not start (co-op career's first song, Barracuda). The stream now runs to the longest
+      channel and a shorter one plays silence after its end; the interleave keeps every channel's
+      blocks. `formattest` opens every song's audio.
+    - More PS2 C functions where the 360 has scripts, found with the logging on, now in
+      `shell/ps2_natives.cpp`: `proj_gh3c_build_gs_available_guitar_array_last_loop`,
+      `store_prune_guitar_finishes`, `get_song_rhythm_track_cfunc` (co-op and practice part
+      menus); `update_guitar_volume_cfunc` and `SetNoteMappings` answered as gd04 answers the
+      360's equivalents; shadows, depth of field and `BCSND_UpdateSound` logged stubs (P4).
+    - **Result:** 12 of the 14 walks pass with no unhandled call: quickplay, career, co-op, battle,
+      face-off, hub, store, vault, options, setlist tabs, pause, back. Boot fails only on its known black
+      frame. **Practice** plays every section and speed (audio within 3.2 ms of the first
+      gem at 0.5, 0.67 and 0.8), but the wall clock × speed check fails by up to 49 ms (limit 40)
+      at song start. gd04 on the 360 disc fails the same check on this PC (speed 0.67: 48 ms
+      late), so it is the headless WSL timing, not the PS2 path; to measure on hardware (P3) with
+      the open P1 audio-clock start.
+    - Still open: battle's `GH3_Battlemode_Heartbeat`, `GH3_Battlemode_Death_Drain` and
+      `Fly_In_Whoosh` have no sample (probably the `global_sfx_addresses_ps2` table); the
+      pre-slowed practice stems (the port slows the full-speed IMF instead); the
+      `ps2_memcard_*` and `bootup_sequence_fs` flow states have no pak on the disc (logged, harmless).
+    - Seen in screenshots: career difficulty, character select, venue poster, setlist, newspaper with
+      the photo, gig money (the paper is tilted 6° by the script: the right-hand column sits lower).
+      The character hub's background is empty: the character is a 3D model (P4).
   - Known: the boot walk often reports 1 black frame between the autosave warning and the
     no-save screen (4 of 4 runs at 6f7db38, before the sound work; the quick-play walk, same
     steps, reports 0). A fade's timing in the headless run; to look at with the Vita build.
@@ -345,3 +395,11 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   bar and setlist tabs show the PS2's fret and strum buttons. Next: `.stex`, a pass over the other menus.
 - 2026-12-09: `.stex` checked: model skins only, nothing 2D asks for them; moved to P4. Next: a
   pass over the other menus (career, options, multiplayer, training) to close P2.
+- 2026-12-09: Menu pass: gd04's walks on the PS2 scripts, 12 of 14 pass (boot: its known black frame). Fixed on the way: the
+  results photo's PS2 name, the options / guitar select / setlist tab differences, the guitar
+  select's and store's lists (PS2 C functions), the practice preview (SongLoadFSB, start, stop),
+  the song paks' QBs (`.mqb`, `songs/<id>.pak`) and 8 song IMFs with uneven stems (Barracuda could
+  not start). gd04's VM logs its UNHANDLED calls only with `GD04_UILOG=1`; walks now run with it.
+  Practice fails only its wall-clock sync check, and gd04 on the 360 disc fails the same check on
+  this PC (speed 0.67: 48 ms late), so it is the headless WSL timing; to measure on hardware (P3).
+  Next: P2's gate review, then P3 (Vita bring-up).

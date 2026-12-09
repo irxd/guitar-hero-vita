@@ -75,10 +75,11 @@ const char* partName(Part p) {
 const char* difficultyName(int d) { return d >= 0 && d < kDifficulties ? kDiff[d] : "?"; }
 
 Chart loadChart(const Disc& disc, const std::string& song) {
-    // PS2: songs/<id>.pak.ps2 holds data/songs/<id>.mid.qb.ps2 with pak type .mqb [C: all 90 song paks].
+    // PS2: songs/<id>.pak.ps2 holds data/songs/<id>.mid.qb.ps2 with pak type .mqb, which Pak presents
+    // as .qb (the 360 type) [C: all 90 song paks].
     const auto pakShared = Pak::shared(disc, "songs/" + song + ".pak.ps2");
     const Pak& pak = *pakShared;
-    const PakEntry* e = pak.findType(qbkey::key("songs\\" + song + ".mid.qb"), qbkey::key(".mqb"));
+    const PakEntry* e = pak.findType(qbkey::key("songs\\" + song + ".mid.qb"), qbkey::key(".qb"));
     if (!e) throw std::runtime_error("no songs\\" + song + ".mid.qb in its pak");
     auto span = pak.data(*e);
     qb::File f = qb::decode(span.first, span.second);

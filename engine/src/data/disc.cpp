@@ -91,7 +91,7 @@ const Disc::Entry* Disc::findExact(const std::string& key) const {
 
 // gd04 asks for the 360 layout ("DATA/COMPRESSED/ZONES/global.pak.xen"); the PS2 DATAP keeps the
 // same files as "zones/global/global.pak.ps2". The rules, tried in order:
-//   1. drop "data/compressed/" and turn ".xen" into ".ps2";
+//   1. drop "data/compressed/" and turn ".xen" into ".ps2" ("songs/<id>_song.pak" is "songs/<id>.pak");
 //   2. a file in its own folder: "<dir>/<stem>.<ext>" -> "<dir>/<stem>/<stem>.<ext>";
 //   3. the file name alone, when exactly one file on the disc has it.
 // A 360 path with no PS2 file is logged once, so missing content shows up in the log.
@@ -101,6 +101,12 @@ const Disc::Entry* Disc::translate(const std::string& key) const {
     if (p.compare(0, kCompressed.size(), kCompressed) == 0) p.erase(0, kCompressed.size());
     if (p.size() > 4 && p.compare(p.size() - 4, 4, ".xen") == 0) p.replace(p.size() - 4, 4, ".ps2");
     if (const Entry* e = findExact(p)) return e;
+    // A song's pak: the 360's "songs/<id>_song.pak" (its chart and event QBs) is the PS2's
+    // "songs/<id>.pak" [C: all 90 song paks].
+    static const std::string kSongDir = "songs/", kSongPak = "_song.pak.ps2";
+    if (p.compare(0, kSongDir.size(), kSongDir) == 0 && p.size() > kSongDir.size() + kSongPak.size() &&
+        p.compare(p.size() - kSongPak.size(), kSongPak.size(), kSongPak) == 0)
+        if (const Entry* e = findExact(p.substr(0, p.size() - kSongPak.size()) + ".pak.ps2")) return e;
     const size_t slash = p.rfind('/');
     const std::string dir = slash == std::string::npos ? std::string() : p.substr(0, slash + 1);
     const std::string name = slash == std::string::npos ? p : p.substr(slash + 1);

@@ -154,6 +154,20 @@ void addSoundNatives(qs::Vm& vm, Sfx& sfx, const Disc& disc) {
         setLocal(run, "unique_id", Vm::makeInt(streams().add(path, 1.0f, K("Music_Setlist"))));
         return true;
     });
+    // SongLoadFSB song_prefix = p: the PS2's practice section preview (preload_song) asks whether
+    // the song's audio is there (MUSIC/<X>/<key>.IMF); false runs DownloadContentLost. Nothing
+    // is loaded ahead: the preview's stream reads the IMF as it plays.
+    vm.addNative("SongLoadFSB", [](Vm& v, ScriptRun&, qb::Struct& p) {
+        const qb::Value* pre = Vm::param(p, K("song_prefix"));
+        if (!pre) return false;
+        const std::string name = pre->type == qb::Type::String || pre->type == qb::Type::WString ? pre->str : qbkey::name(pre->key);
+        char key[16];
+        std::snprintf(key, sizeof key, "%08X", unsigned(qbkey::key(name)));
+        const std::string path = std::string("MUSIC/") + key[0] + "/" + key + ".IMF";
+        if (streams().disc->exists(path)) return true;
+        v.logOnce("SongLoadFSB: no " + path + " (" + name + ")");
+        return false;
+    });
     // SetMenuMusicVolume vol (0..11): the PS2 sets its menu stream's level; here the menu music
     // plays on Music_FrontEnd, under User_Band, which the same script sets from the same value.
     vm.addNative("SetMenuMusicVolume", [](Vm&, ScriptRun&, qb::Struct&) { return true; });
@@ -162,12 +176,19 @@ void addSoundNatives(qs::Vm& vm, Sfx& sfx, const Disc& disc) {
         Stream* s = streams().find(firstUnnamed(p));
         return s && s->voice && streams().sfx->playing(s->voice);
     });
-    vm.addNative("StopSoundStream", [](Vm&, ScriptRun&, qb::Struct& p) {
+    // StopSoundStream unique_id: a stream of ours stops. An id of gd04's practice preview (its
+    // streams count from 0x5000, ours from 0x7000) stops the preview: once a slower practice
+    // speed is set, the PS2's end_song stops only player 1's stream this way, which at that
+    // speed is its one stream [C: PS2 script end_song].
+    vm.addNative("StopSoundStream", [](Vm& v, ScriptRun& run, qb::Struct& p) {
         const qb::Value* id = Vm::param(p, K("unique_id"));
         if (!id) id = firstUnnamed(p);
         if (Stream* s = streams().find(id)) {
             if (s->voice) streams().sfx->stop(s->voice);
             streams().byId.erase(int32_t(id->number()));
+        } else if (qs::Native stop = v.native(K("StopStream")); stop && id && id->number() >= 0x5000 && id->number() < 0x7000) {
+            qb::Struct all;  // no unique_id and no name: every stream (StopAudioStreams)
+            stop(v, run, all);
         }
         return true;
     });
@@ -196,5 +217,21 @@ void addSoundNatives(qs::Vm& vm, Sfx& sfx, const Disc& disc) {
 void addSongPreviewNatives(qs::Vm& vm, FrontEnd& fe, Mixer& mixer, const Disc& disc) {
     gd04_addSongPreviewNatives(vm, fe, mixer, disc);
     // gd04's StartPreloadedStream replaced ours (one key): ours again, with gd04's behind it.
-    vm.addNative("StartPreLoadedStream", startNative(vm.native(K("StartPreLoadedStream"))));
+    // The PS2's begin_song starts the preloaded streams (startpreloadpaused_song) and has no
+    // PauseSound pause = 0 after it as the 360's has, so a stream gd04's preview started is also
+    // unpaused here (its PauseSound passes over any id but the preview's song stream)
+    // [C: PS2 scripts begin_song, startpreloadpaused_song].
+    qs::Native gd04Start = vm.native(K("StartPreLoadedStream"));
+    qs::Native pause = vm.native(K("PauseSound"));
+    qs::Native start = [gd04Start, pause](qs::Vm& v, qs::ScriptRun& run, qb::Struct& p) {
+        const bool ok = gd04Start ? gd04Start(v, run, p) : true;
+        if (const qb::Value* id = firstUnnamed(p); id && pause) {
+            qb::Struct q;
+            qs::Vm::set(q, K("unique_id"), qs::Vm::makeInt(int32_t(id->number())));
+            qs::Vm::set(q, K("pause"), qs::Vm::makeInt(0));
+            pause(v, run, q);
+        }
+        return ok;
+    };
+    vm.addNative("StartPreLoadedStream", startNative(start));
 }

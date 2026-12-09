@@ -58,7 +58,8 @@ private:
     MsvSource src_;
     int channels_ = 0;
     int rate_ = 0;
-    uint64_t dataBytes_ = 0;  // ADPCM bytes per channel
+    uint64_t dataBytes_ = 0;  // ADPCM bytes of the longest channel
+    uint64_t channelBytes_[kMaxChannels] = {};  // each channel's own
     uint64_t frames_ = 0;     // ADPCM frames per channel
     std::vector<std::string> names_;
 

@@ -41,18 +41,24 @@ bool MsvStream::open(MsvSource source, std::string& error) {
         }
         channels_ = n;
         names_.clear();
+        // Channels may differ in length (8 of the 89 song IMFs: a stem up to ~4 s shorter). The
+        // interleave keeps every channel's blocks (zero blocks after a short one ends), so the
+        // stream runs to the longest and a shorter channel plays silence past its own end.
         for (int k = 0; k < n; ++k) {
             uint8_t hk[kHeader];
             src_.read(uint64_t(k) * kBlock, hk, kHeader);
-            if (be32(hk + 0x0C) != dataBytes_ || int(be32(hk + 0x10)) != rate_) {
-                error = src_.name + ": channel " + std::to_string(k) + " differs in size or rate";
+            const uint32_t bytes = be32(hk + 0x0C);
+            if (int(be32(hk + 0x10)) != rate_ || bytes == 0 || bytes % psadpcm::kFrameBytes != 0) {
+                error = src_.name + ": channel " + std::to_string(k) + " differs in rate or has a bad size";
                 return false;
             }
+            channelBytes_[k] = bytes;
+            dataBytes_ = std::max<uint64_t>(dataBytes_, bytes);
             names_.emplace_back(reinterpret_cast<const char*>(hk + 0x20), strnlen(reinterpret_cast<const char*>(hk + 0x20), 16));
         }
         frames_ = dataBytes_ / psadpcm::kFrameBytes;
         for (int k = 0; k < n; ++k) {
-            if (fileOffset(k, kHeader + dataBytes_ - 1) >= src_.size) {
+            if (fileOffset(k, kHeader + channelBytes_[k] - 1) >= src_.size) {
                 error = src_.name + ": truncated (channel " + std::to_string(k) + ")";
                 return false;
             }
@@ -83,9 +89,14 @@ void MsvStream::seek(uint64_t sample) {
 
 void MsvStream::loadChunk(uint64_t chunk) {
     const uint64_t begin = chunk * kChunk;
-    const uint64_t end = std::min<uint64_t>(begin + kChunk, kHeader + dataBytes_);
-    for (int k = 0; k < channels_; ++k)
-        src_.read(fileOffset(k, begin), chunks_.data() + size_t(k) * kChunk, size_t(end - begin));
+    for (int k = 0; k < channels_; ++k) {
+        // Past a channel's own end: zeros (an all-zero PS-ADPCM frame decodes to silence).
+        uint8_t* dst = chunks_.data() + size_t(k) * kChunk;
+        const uint64_t end = std::min<uint64_t>(begin + kChunk, kHeader + channelBytes_[k]);
+        const size_t n = end > begin ? size_t(end - begin) : 0;
+        if (n) src_.read(fileOffset(k, begin), dst, n);
+        std::memset(dst + n, 0, kChunk - n);
+    }
     loadedChunk_ = chunk;
 }
 

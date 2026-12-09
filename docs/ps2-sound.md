@@ -49,6 +49,26 @@ events use for the same music (I: the 360's names): `Music_FrontEnd` (from `Menu
 and `Music_Setlist`. Both are under `User_Band`, which the band-volume setting turns down, so the
 streams' own `vol` and `SetMenuMusicVolume` are not applied again.
 
+The practice section preview (C: PS2 scripts `practice_songpreview_monitor`, `preload_song`,
+`SetSeekPosition_Song`, `begin_song`, `startpreloadpaused_song`) plays the song's own streams as
+the 360's does, with two differences:
+- `preload_song` first asks `SongLoadFSB song_prefix = <prefix>` (at full speed); false runs
+  `DownloadContentLost` and returns. The port answers whether `MUSIC/<X>/<key>.IMF` is on the disc.
+- `preload_song` seeks the streams itself (`SetSeekPosition_Song`), and `begin_song` starts them with
+  `StartPreLoadedStream ... startpaused = 1`; there is no `PauseSound pause = 0` after it as on the
+  360. The port takes that start as the unpause for gd04's preview stream (I: nothing else in the
+  PS2 scripts unpauses it).
+- Once a slower practice speed is set, `end_song` stops only `guitar_player1_unique_id`, with
+  `StopSoundStream` (at that speed the PS2 plays one pre-slowed stream). For an id of gd04's preview
+  the port stops the preview.
+- The section markers come from the song pak's `<id>_markers`, loaded by `load_songqpak`: the PS2
+  pak types the song's QBs `.mqb`, which `Pak` presents as `.qb` (`docs/port-plan.md`).
+
+**Song audio with uneven stems:** 8 of the 87 song IMFs have stems of different lengths (up to
+226,416 bytes, ~4 s; Barracuda's rhythm 96 bytes short). The interleave keeps every channel's blocks
+(zero blocks after a short channel's end). The reader runs to the longest channel and plays silence
+past a shorter one's end.
+
 Other `STREAMS/OTHER/` files (C format, G purpose): encore crowds (`ENCORE/*.ISF`), venue intros
 (`INTRO/*.ISF`), boss and band clips (`ENCBLD/*.MSV`). Not played yet.
 

@@ -366,6 +366,13 @@ Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
         alias.fullName = alias.pakName = a.alias;
         p.entries_.push_back(alias);
     }
+    // A song pak's QB files (songs\<id>.mid.qb: the chart, markers and event arrays, and
+    // <id>_song_scripts.qb) have pak type .mqb on the PS2, .qb on the 360. gd04 loads a song
+    // pak's .qb into the globals (load_songqpak's LoadPak, the song's start) and reads the band's
+    // events from them, so they are presented as .qb [C: all 90 song paks].
+    static constexpr uint32_t kMqb = qbkey::key(".mqb"), kQb = qbkey::key(".qb");
+    for (PakEntry& e : p.entries_)
+        if (e.type == kMqb) e.type = kQb;
     return p;
 }
 

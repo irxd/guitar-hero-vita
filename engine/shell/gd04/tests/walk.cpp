@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: the PS2 boot flow (its memory card
-// screens) in the walks.
+// screens) in the walks; the PS2 menus where they differ from the 360's (results photo, options, guitar
+// select, setlist tabs); screenshots of the menus; log:global.
 #include "tests/walk.h"
 
 #include <SDL3/SDL.h>
@@ -14,6 +15,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <sstream>
 
@@ -135,17 +137,17 @@ Walk::Walk(const std::string& name) : name_(name) {
         // The name: three letters (NEXT) then ACCEPT (Start) [C script menu_ebn
         // handlers], by the keyboard's Enter (Start on a text entry).
         steps_.push_back({"career_enter_band_name_fs", {C, C, C, "key:Return"}, 20000, true});
-        steps_.push_back({"career_select_difficulty_fs", {C}, 20000});
-        steps_.push_back({"career_select_character_fs", {C}, 20000, true});  // first play
+        steps_.push_back({"career_select_difficulty_fs", {"wait", "wait", "shot:career_difficulty", C}, 20000});
+        steps_.push_back({"career_select_character_fs", {"wait", "wait", "shot:career_character", C}, 20000, true});  // first play
         // The career's first venue select plays singleplayer_01 and marks the band
         // (create_select_venue_menu; `$ game_mode_names . $ game_mode`, owner 1.5).
-        steps_.push_back({"career_character_hub_fs", {"check:tag:band1_info_p1_career.first_venue_movie_played=0", "check:global:game_mode=p1_career", C}, 20000});
-        steps_.push_back({"career_select_venue_fs", {"check:tag:band1_info_p1_career.first_venue_movie_played=1", C}, 20000});
-        steps_.push_back({"career_setlist_fs", {C}, 20000});
+        steps_.push_back({"career_character_hub_fs", {"check:tag:band1_info_p1_career.first_venue_movie_played=0", "check:global:game_mode=p1_career", "wait", "wait", "shot:career_hub", C}, 20000});
+        steps_.push_back({"career_select_venue_fs", {"check:tag:band1_info_p1_career.first_venue_movie_played=1", "wait", "wait", "shot:career_venue", C}, 20000});
+        steps_.push_back({"career_setlist_fs", {"wait", "wait", "shot:career_setlist", C}, 20000});
         steps_.push_back({"song", {}, 30000});
         steps_.push_back({"song_over", {}, 600000});
-        steps_.push_back({"career_newspaper_fs", {"check:mag_photo", C}, 30000});
-        steps_.push_back({"career_cash_reward_fs", {C}, 30000, true});  // the song's cash (Progression_AwardCash)
+        steps_.push_back({"career_newspaper_fs", {"check:mag_photo", "wait", "wait", "shot:career_newspaper", C}, 30000});
+        steps_.push_back({"career_cash_reward_fs", {"wait", "wait", "shot:career_cash", C}, 30000, true});  // the song's cash (Progression_AwardCash)
         steps_.push_back({"career_unlock_1_fs", {C}, 30000, true});
         steps_.push_back({"career_setlist_fs", {}, 30000});
     } else if (name == "career_encore") {
@@ -368,15 +370,16 @@ Walk::Walk(const std::string& name) : name_(name) {
 
     } else if (name == "setlist_tabs") {
         // GD04-090: quick play's set list tabs: blue BONUS (the bonus songs),
-        // orange DOWNLOADS (none on the disc), yellow SETLIST [C data
+        // orange DOWNLOADS (none on the disc; not on PS2), yellow SETLIST [C data
         // setlist_event_handlers, change_tab].
         steps_ = boot;
         steps_.push_back({"main_menu_fs", {D, D, C}, 10000});
         steps_.push_back({"quickplay_select_difficulty_fs", {C}, 20000});
         steps_.push_back({"quickplay_setlist_fs",
                           {"wait", "check:global:current_tab=tab_setlist", Action::Fret3, "wait", "wait", "check:global:current_tab=tab_bonus",
-                           "check:text:sl_text_1!=", "log:focus", Action::Down, "log:focus", Action::Fret4, "wait", "wait",
-                           "check:global:current_tab=tab_downloads", Action::Fret2, "wait", "wait", "check:global:current_tab=tab_setlist",
+                           // PS2: no DOWNLOADS tab (setlist_event_handlers has two change_tab handlers).
+                           "check:text:sl_text_1!=", "log:focus", Action::Down, "log:focus", "shot:setlist_bonus",
+                           Action::Fret2, "wait", "wait", "check:global:current_tab=tab_setlist",
                            // A bonus song bought (its save tag unlocked): listed and played.
                            "set:tag:avalancha.unlocked=1", Action::Fret3, "wait", "wait", C},
                           20000});
@@ -623,9 +626,13 @@ Walk::Walk(const std::string& name) : name_(name) {
         steps_.push_back({"career_select_difficulty_fs", {C}, 20000});
         steps_.push_back({"career_select_character_fs", {C}, 20000, true});
         steps_.push_back({"career_character_hub_fs", {D, D, C}, 20000});  // PLAY SHOW, CHANGE CHARACTER, CHANGE OUTFIT
-        steps_.push_back({"career_select_outfit_fs", {B}, 20000});
+        steps_.push_back({"career_select_outfit_fs", {"wait", "wait", "shot:hub_outfit", B}, 20000});
         steps_.push_back({"career_character_hub_fs", {D, D, D, C}, 20000});  // CHANGE GUITAR
-        steps_.push_back({"career_select_guitar_fs", {C}, 20000});  // the guitar chosen: back to the hub
+        // PS2: a model with several finishes opens its finish list first; the
+        // three free guitars have one each, so the choice goes back to the hub
+        // [PS2 scripts select_guitar_choose, select_guitar_create_finish_menu;
+        // the lists: shell/ps2_natives.cpp].
+        steps_.push_back({"career_select_guitar_fs", {"wait", "wait", "shot:hub_guitar", C}, 20000});
         steps_.push_back({"career_character_hub_fs", {}, 20000});
     } else if (name == "store") {
         // The Vault's pages no other walk opens (GD04-043): finishes, songs,
@@ -691,17 +698,27 @@ Walk::Walk(const std::string& name) : name_(name) {
         // CALIBRATE LAG, CONTROLLER SETTINGS, DATA SETTINGS, BONUS VIDEOS,
         // TOP ROCKERS, each opened and backed out of (the menu comes back
         // with the top item focused) [C data options_select_option_fs].
+        // PS2: the second item is VIDEO, whose first item is CALIBRATE LAG
+        // [PS2 scripts create_options_menu, create_video_settings_menu].
         steps_ = boot;
         steps_.push_back({"main_menu_fs", {"click:menu:main_menu_options_text"}, 10000});
-        const std::pair<int, const char*> screens[] = {{0, "options_audio_settings_fs"},   {1, "options_calibrate_lag_fs"},
+        const std::pair<int, const char*> screens[] = {{0, "options_audio_settings_fs"},   {1, "options_video_settings_fs"},
                                                        {2, "options_controller_settings_fs"}, {4, "options_data_settings_fs"},
                                                        {5, "options_bonus_videos_fs"},        {7, "options_top_rockers_difficulty_select_fs"}};
         for (const auto& [downs, state] : screens) {
             std::vector<Op> go(size_t(downs), D);
             go.push_back(C);
+            const std::string shot = std::string("shot:") + state;
             steps_.push_back({"options_select_option_fs", go, 20000});
-            if (downs == 0) steps_.push_back({state, {C, Op(Action::Up, 300), Op(Action::Up, 300), B, B}, 20000});
-            else steps_.push_back({state, {B}, 20000});
+            if (downs == 0) {
+                steps_.push_back({state, {"wait", "wait", Op(shot.c_str()), C, Op(Action::Up, 300), Op(Action::Up, 300), B, B}, 20000});
+            } else if (downs == 1) {
+                steps_.push_back({state, {"wait", "wait", Op(shot.c_str()), C}, 20000});
+                steps_.push_back({"options_calibrate_lag_fs", {"wait", "wait", "shot:options_calibrate_lag_fs", B}, 20000});
+                steps_.push_back({state, {B}, 20000});
+            } else {
+                steps_.push_back({state, {"wait", "wait", Op(shot.c_str()), B}, 20000});
+            }
         }
         steps_.push_back({"options_select_option_fs", {}, 20000});
     } else if (name == "touch") {
@@ -1180,7 +1197,7 @@ bool Walk::act(const std::string& what, FrontEnd& fe, WalkHost& host) {
             if (!v) return 0;
             return v->type == qb::Type::String || v->type == qb::Type::WString ? qbkey::key(v->str.c_str()) : v->key;
         };
-        std::vector<uint32_t> want;
+        std::vector<uint32_t> want, photos;
         for (const char* ps : {"player1_status", "player2_status"}) {
             const qb::Value* st = vm.global(qbkey::key(ps));
             if (!st || !st->st) continue;
@@ -1194,6 +1211,9 @@ bool Walk::act(const std::string& what, FrontEnd& fe, WalkHost& host) {
                 if (!n || keyOf(n) != id) continue;
                 char body[160];
                 std::snprintf(body, sizeof body, "Guitarist_%s_Outfit%d_Style%d", n->str.c_str(), o, sy);
+                // PS2: the photo is its own texture, Mag_Photo_<body>, from the body pak
+                // (named by the pak's loader script) [PS2 script create_newspaper_menu].
+                photos.push_back(qbkey::key((std::string("Mag_Photo_") + body).c_str()));
                 if (const qb::Struct* b = band::bodyDesc(vm.globals(), qbkey::key(body))) {
                     // No asset_context (Morello_1, the BoneMen): the pak's name.
                     uint32_t ctx = keyOf(b->find(qbkey::key("asset_context")));
@@ -1213,6 +1233,12 @@ bool Walk::act(const std::string& what, FrontEnd& fe, WalkHost& host) {
             const ui::Element* e = stack.back();
             stack.pop_back();
             for (const auto& c : e->children) stack.push_back(c.get());
+            if (e->texture && std::find(photos.begin(), photos.end(), e->texture) != photos.end()) {
+                ++n;
+                ++ok;
+                std::printf("  mag_photo: the PS2 photo %s\n", qbkey::name(e->texture).c_str());
+                continue;
+            }
             if (e->texture != qbkey::key("Mag_Photo")) continue;
             ++n;
             const bool good = e->texContext && std::find(want.begin(), want.end(), e->texContext) != want.end();
@@ -1451,6 +1477,29 @@ bool Walk::act(const std::string& what, FrontEnd& fe, WalkHost& host) {
         if (std::fabs(pv.startMs - target) > 1.0 || target <= 0) return fail("preview: not from the highlighted section's marker");
         if (std::fabs(pv.speed - 1.0f) > 0.001f) return fail("preview: not at full speed");
         if (pos < pv.startMs || pos > pv.startMs + 15000.0) return fail("preview: the stream is not where it started");
+        return true;
+    }
+    if (starts("log:global:")) {  // log:global:<name>: a GH3 global printed (a key, number, string or array)
+        const std::string n = rest("log:global:");
+        const qb::Value* v = fe.vm().global(qbkey::key(n.c_str()));
+        std::function<std::string(const qb::Value*)> show = [&](const qb::Value* x) -> std::string {
+            if (!x) return "(none)";
+            switch (x->type) {
+            case qb::Type::Key:
+            case qb::Type::KeyPtr: return qbkey::name(x->key);
+            case qb::Type::String:
+            case qb::Type::WString: return "'" + x->str + "'";
+            case qb::Type::Array: {
+                std::string s = "[";
+                if (x->arr)
+                    for (size_t i = 0; i < x->arr->values.size() && i < 24; ++i) s += (i ? " " : "") + show(&x->arr->values[i]);
+                return s + "]";
+            }
+            case qb::Type::Struct: return "{struct}";
+            default: return std::to_string(x->number());
+            }
+        };
+        std::printf("  global: %s = %s\n", n.c_str(), show(v).c_str());
         return true;
     }
     if (starts("check:global:")) {  // check:global:<name>=<number>: a GH3 global's value

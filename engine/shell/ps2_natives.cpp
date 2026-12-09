@@ -9,7 +9,11 @@
 
 #include <SDL3/SDL_log.h>
 
+#include <algorithm>
+#include <cctype>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "data/qbkey.h"
 #include "script/vm.h"
@@ -29,6 +33,51 @@ qb::Struct* locals(qs::ScriptRun& run) {
 void setLocal(qs::ScriptRun& run, const char* name, qb::Value v) {
     if (qb::Struct* l = locals(run)) qs::Vm::set(*l, K(name), std::move(v));
 }
+
+uint32_t keyOf(const qb::Value* v) {
+    if (!v) return 0;
+    if (v->type == qb::Type::String || v->type == qb::Type::WString) return K(v->str.c_str());
+    return v->type == qb::Type::Key || v->type == qb::Type::KeyPtr ? v->key : 0;
+}
+
+std::string upper(std::string s) {
+    for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+qb::Value emptyArray() {
+    qb::Value a;
+    a.type = qb::Type::Array;
+    a.arr = std::make_shared<qb::Array>();
+    return a;
+}
+
+// The guitar select's lists, which the PS2 builds in C and the 360 in scripts of the same names
+// (get_musician_instrument_struct's order: musician_instrument, then download_musician_instrument).
+// Each is called with gs_available_instruments, the name of a global array of instrument ids
+// (guitar_select_available_guitar_array) [C: 360 scripts select_guitar_build_brand_array,
+// select_guitar_build_finish_array; PS2 scripts create_select_guitar_menu, select_guitar_create_finish_menu].
+struct Instruments {
+    std::vector<const qb::Struct*> all;
+    std::vector<uint32_t> available;  // the ids offered, in order
+
+    Instruments(qs::Vm& v, const qb::Struct& p) {
+        for (const char* n : {"musician_instrument", "download_musician_instrument"})
+            if (const qb::Value* a = v.global(K(n)); a && a->type == qb::Type::Array && a->arr)
+                for (const qb::Value& e : a->arr->values)
+                    if (e.st) all.push_back(e.st.get());
+        const qb::Value* list = qs::Vm::param(p, K("gs_available_instruments"));
+        if (list && (list->type == qb::Type::Key || list->type == qb::Type::KeyPtr)) list = v.global(list->key);
+        if (list && list->type == qb::Type::Array && list->arr)
+            for (const qb::Value& e : list->arr->values) available.push_back(keyOf(&e));
+    }
+    // The instruments offered, in the offered order, each with its struct.
+    template <class F> void each(F&& f) const {
+        for (uint32_t id : available)
+            for (const qb::Struct* s : all)
+                if (keyOf(s->find(K("desc_id"))) == id) f(id, *s);
+    }
+};
 
 }  // namespace
 
@@ -118,5 +167,130 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
         setLocal(run, "size", Vm::makeInt(0));
         return true;
     });
+    // select_guitar_build_brand_array gs_available_instruments Player -> gs_available_brands: the
+    // offered instruments' models (`Name`), each once, in order; gs_selected_brand_p<Player> = the
+    // index of the model of the player's instrument (player<n>_status.instrument_id).
+    vm.addNative("select_guitar_build_brand_array", [](Vm& v, ScriptRun& run, qb::Struct& p) {
+        const int player = int(Vm::number(Vm::param(p, K("Player")), 1));
+        uint32_t current = 0;
+        if (const qb::Value* ps = v.global(K(player == 2 ? "player2_status" : "player1_status")); ps && ps->st)
+            current = keyOf(ps->st->find(K("instrument_id")));
+        qb::Value brands = emptyArray();
+        brands.arr->type = qb::Type::String;
+        Instruments(v, p).each([&](uint32_t id, const qb::Struct& s) {
+            const qb::Value* name = s.find(K("Name"));
+            if (!name) return;
+            auto& vals = brands.arr->values;
+            auto it = std::find_if(vals.begin(), vals.end(), [&](const qb::Value& b) { return b.str == name->str; });
+            const int index = int(it - vals.begin());
+            if (it == vals.end()) vals.push_back(*name);
+            if (id == current) v.setGlobal(K(player == 2 ? "gs_selected_brand_p2" : "gs_selected_brand_p1"), Vm::makeInt(index));
+        });
+        setLocal(run, "gs_available_brands", brands);
+        return true;
+    });
+    // select_guitar_build_finish_array brand gs_available_instruments -> gs_available_finishes: the
+    // ids of the offered instruments of that model (brand: get_instrument_brand_and_finish's
+    // upper-case instrument_brand, the model's Name).
+    vm.addNative("select_guitar_build_finish_array", [](Vm& v, ScriptRun& run, qb::Struct& p) {
+        const qb::Value* brand = Vm::param(p, K("brand"));
+        const std::string want = brand ? upper(brand->str) : std::string();
+        qb::Value finishes = emptyArray();
+        finishes.arr->type = qb::Type::Key;
+        Instruments(v, p).each([&](uint32_t id, const qb::Struct& s) {
+            const qb::Value* name = s.find(K("Name"));
+            if (name && upper(name->str) == want) finishes.arr->values.push_back(Vm::makeKey(id));
+        });
+        if (finishes.arr->values.empty()) v.logOnce("select_guitar_build_finish_array: no instrument of model " + want);
+        setLocal(run, "gs_available_finishes", finishes);
+        return true;
+    });
+    // proj_gh3c_build_gs_available_guitar_array_last_loop guitar_select_available_instruments ->
+    // array: each offered instrument's index in the instrument list (the 360 script
+    // build_gs_available_guitar_array's last loop; the PS2 script stores it in
+    // guitar_select_guitar_indeces / _bass_indeces).
+    vm.addNative("proj_gh3c_build_gs_available_guitar_array_last_loop", [](Vm& v, ScriptRun& run, qb::Struct& p) {
+        qb::Struct q;
+        if (const qb::Value* a = Vm::param(p, K("guitar_select_available_instruments"))) Vm::set(q, K("gs_available_instruments"), *a);
+        const Instruments ins(v, q);
+        qb::Value out = emptyArray();
+        out.arr->type = qb::Type::Int;
+        for (uint32_t id : ins.available)
+            for (size_t j = 0; j < ins.all.size(); ++j)
+                if (keyOf(ins.all[j]->find(K("desc_id"))) == id) {
+                    out.arr->values.push_back(Vm::makeInt(int32_t(j)));
+                    break;
+                }
+        setLocal(run, "array", out);
+        return true;
+    });
+    // store_prune_guitar_finishes guitar_array -> guitar_array: the store's finishes without those
+    // whose model the player has no guitar or bass of: the models (`guitar` / `bass` fields) of
+    // Free_Guitars, Free_Basses and the unlocked Bonus_Guitars / Bonus_Basses (360 script of the
+    // same name, in C on the PS2).
+    vm.addNative("store_prune_guitar_finishes", [](Vm& v, ScriptRun& run, qb::Struct& p) {
+        const qb::Value* in = Vm::param(p, K("guitar_array"));
+        if (!in || in->type != qb::Type::Array || !in->arr) return false;
+        const Instruments ins(v, qb::Struct{});
+        auto info = [&](uint32_t id) -> const qb::Struct* {
+            for (const qb::Struct* s : ins.all)
+                if (keyOf(s->find(K("desc_id"))) == id) return s;
+            return nullptr;
+        };
+        auto unlocked = [&](uint32_t id) {
+            auto t = v.globalTags.find(id);
+            return t != v.globalTags.end() && Vm::number(Vm::param(t->second, K("unlocked")), 0) != 0;
+        };
+        std::vector<uint32_t> models;
+        auto add = [&](const qb::Struct* s, const char* field) {
+            if (const qb::Value* m = s ? s->find(K(field)) : nullptr) models.push_back(keyOf(m));
+        };
+        for (const char* list : {"Free_Guitars", "Free_Basses"})
+            if (const qb::Value* a = v.global(K(list)); a && a->arr)
+                for (const qb::Value& e : a->arr->values) add(info(keyOf(&e)), list[5] == 'G' ? "guitar" : "bass");
+        for (const char* list : {"Bonus_Basses", "Bonus_Guitars"})
+            if (const qb::Value* a = v.global(K(list)); a && a->arr)
+                for (const qb::Value& e : a->arr->values) {
+                    const uint32_t id = e.st ? keyOf(e.st->find(K("id"))) : 0;
+                    if (!id || !unlocked(id)) continue;
+                    const qb::Struct* s = info(id);
+                    add(s, s && keyOf(s->find(K("Type"))) == K("guitar") ? "guitar" : "bass");
+                }
+        qb::Value out = *in;
+        out.arr = std::make_shared<qb::Array>(*in->arr);
+        auto& vals = out.arr->values;
+        vals.erase(std::remove_if(vals.begin(), vals.end(),
+                                  [&](const qb::Value& e) {
+                                      const qb::Struct* s = info(e.st ? keyOf(e.st->find(K("id"))) : 0);
+                                      const qb::Value* m = s ? s->find(K("guitar")) : nullptr;
+                                      if (!m && s) m = s->find(K("bass"));
+                                      return std::find(models.begin(), models.end(), keyOf(m)) == models.end();
+                                  }),
+                   vals.end());
+        setLocal(run, "guitar_array", out);
+        return true;
+    });
+    // get_song_rhythm_track_cfunc song -> rhythm_track: gh3_songlist_props.<song>.rhythm_track
+    // (the 360 script get_song_rhythm_track; it asserts on an unknown song).
+    vm.addNative("get_song_rhythm_track_cfunc", [](Vm& v, ScriptRun& run, qb::Struct& p) {
+        const uint32_t song = keyOf(Vm::param(p, K("song")));
+        const qb::Value* props = v.global(K("gh3_songlist_props"));
+        const qb::Value* s = props && props->st ? props->st->find(song) : nullptr;
+        const qb::Value* rt = s && s->st ? s->st->find(K("rhythm_track")) : nullptr;
+        if (!rt) {
+            v.logOnce("get_song_rhythm_track_cfunc: no rhythm_track for " + qbkey::name(song));
+            return false;
+        }
+        setLocal(run, "rhythm_track", *rt);
+        return true;
+    });
+    // PS2 names of calls gd04 answers as it does the 360's: update_guitar_volume_cfunc is the 360's
+    // UpdateGuitarVolume (gd04's song core sets the guitar volume itself); SetNoteMappings registers
+    // the note mappings that gd04 reads from the globals (CameraCuts_NoteMapping, LightShow_NoteMapping).
+    for (const char* n : {"update_guitar_volume_cfunc", "SetNoteMappings"}) vm.addNative(n, yes);
+    // PS2 rendering and sound housekeeping with nothing to do yet (shadows and depth of field: P4).
+    for (const char* n : {"ShowStencilShadow", "HideStencilShadow", "SetPS2DOFZ", "BCSND_UpdateSound"}) vm.addNative(n, yes);
+    // Obj_GetID (should_display_debug_info, a debug overlay's check): no object, so no overlay.
+    vm.addNative("Obj_GetID", [](Vm&, ScriptRun&, qb::Struct&) { return false; });
     SDL_Log("ps2: natives added (memory card, flow successor, PS2 loaders as stubs)");
 }
