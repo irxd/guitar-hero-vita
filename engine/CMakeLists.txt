@@ -54,6 +54,43 @@ if(APP_SOURCES)
   target_compile_options(gh3ps2 PRIVATE -Wall -Wextra)
 endif()
 
+# --- gh3shell (Phase P2): ALL of gd04's engine (scripts, menus, 2D highway / HUD, ...) on our PS2
+# data layer. Every gd04 source file is compiled unchanged, except where engine/src has a file at
+# the same relative path (ours replaces it) or gh3core already compiles it. Built only with
+# -DGH3_SHELL=ON: it pulls in gd-engine-core as gd04's own build does.
+option(GH3_SHELL "Build gh3shell: gd04's whole engine on the PS2 data layer" OFF)
+if(GH3_SHELL)
+  set(UPENGINE "${UP}/..")
+  # gd04's own source list, read from its CMakeLists.txt (target_sources(gd04 PRIVATE ...)).
+  file(READ "${UPENGINE}/CMakeLists.txt" gd04_cmake)
+  string(REGEX MATCH "target_sources\\(gd04 PRIVATE([^)]*)\\)" _ "${gd04_cmake}")
+  string(REGEX MATCHALL "src/[A-Za-z0-9_/]+\\.cpp" gd04_sources "${CMAKE_MATCH_1}")
+  set(SHELL_SOURCES "")
+  set(SHELL_REPLACED "")
+  foreach(s ${gd04_sources})
+    string(REGEX REPLACE "^src/" "" rel "${s}")
+    # src/tests/ holds our own test programs, never replacements of gd04's tests.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/${rel}" AND NOT rel MATCHES "^tests/")
+      list(APPEND SHELL_REPLACED "${rel}")
+    elseif(NOT "${UP}/${rel}" IN_LIST UPSTREAM_SOURCES)
+      list(APPEND SHELL_SOURCES "${UPENGINE}/${s}")
+    endif()
+  endforeach()
+  list(LENGTH SHELL_SOURCES n_shell)
+  message(STATUS "gh3shell: ${n_shell} gd04 files unchanged; ours replace: ${SHELL_REPLACED}")
+
+  add_executable(gh3shell ${SHELL_SOURCES} shell/shell_stubs.cpp)
+  target_link_libraries(gh3shell PRIVATE gh3core)
+  set(GDCORE_LAUNCHER_MODULE OFF)
+  add_subdirectory("${UPENGINE}/../../gd-engine-core" "${CMAKE_CURRENT_BINARY_DIR}/gd-engine-core")
+  target_link_libraries(gh3shell PRIVATE gdcore)
+  find_package(Threads REQUIRED)
+  target_link_libraries(gh3shell PRIVATE Threads::Threads m)
+  add_subdirectory("${UPENGINE}/third_party/rtmidi" "${CMAKE_CURRENT_BINARY_DIR}/rtmidi")
+  target_link_libraries(gh3shell PRIVATE gd_rtmidi)
+  target_compile_definitions(gh3shell PRIVATE GD04_VERSION="gh3ps2-p2" GD04_RUNTIME_SPIRV=0 GD04_VIDEO=0)
+endif()
+
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS src/tests/*.cpp)
 foreach(t ${TEST_SOURCES})
   get_filename_component(name "${t}" NAME_WE)

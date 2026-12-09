@@ -46,6 +46,8 @@ equal to the 360's; audio decoded to WAV; tools in `tools/ps2/`.
   samples in Slow Ride's first 30 s): find GH3's mix levels; the audio clock holds then jumps one
   device buffer (~23 ms) at song start; lag calibration setting; fret buttons don't light under autoplay;
   a play-test by the user with a keyboard or gamepad.
+  **Deferred by the user (2026-12-09):** these are tested and fixed together with the first Vita
+  play-test (Phase P3), not now.
 
 **Phase P2: textures, 2D and menus.**
 - `.img.ps2` / `.tex.ps2` decoder (palettised GS formats, swizzle), the game's highway gems, HUD and fonts.
