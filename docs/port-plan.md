@@ -544,3 +544,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   Next: the user's check of these, layouts 2 / 3, the rear touchpad.
 - 2026-12-10 (later): User's check on hardware: the pause menu by button and touch, ENHANCED on Square and
   Button Layouts 2 / 3 work. The menu drag felt inverted: it now moves the highlight the way the finger goes.
+- 2026-12-10 (later): The button bar and the setlist tabs show the Vita's buttons (the PS2 font's own pad
+  glyphs) instead of guitar frets: Cross select, Circle back, Triangle yellow, Square blue, R orange, D-pad
+  up / down (`engine/src/data/font.cpp`; on a PC `GH3_PAD_GLYPHS=1`). Vita deviation. Checked on the PC
+  (quick-play walk and screenshots). User's decision: Cross selects and Circle goes back in the menus,
+  whatever the Button Layout. Cosmetic: the setlist tabs' wider glyphs touch their text.

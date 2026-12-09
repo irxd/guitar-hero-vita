@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -167,6 +169,19 @@ Font parseFont(const uint8_t* data, size_t size) {
     for (size_t i = 0; i < f.buttonMap.size(); ++i) {
         f.buttonMap[i] = d[kButtonMap + i];
         maxIndex = std::max<uint16_t>(maxIndex, f.buttonMap[i]);
+    }
+    // PS Vita: the button bar and the setlist tabs show the buttons that work the menus
+    // (vita/gd04/input/input.cpp), not guitar frets. The disc's font has them: \b0 Triangle, \b1
+    // Square, \b2 Circle, \b3 Cross, \bg D-pad up / down, \bn R. GH3's scripts use these codes
+    // nowhere else (the tutorials show frets as images). GH3_PAD_GLYPHS=1 shows them on a PC.
+#if defined(__vita__)
+    const bool padGlyphs = true;
+#else
+    const bool padGlyphs = std::getenv("GH3_PAD_GLYPHS") != nullptr;
+#endif
+    if (padGlyphs) {
+        constexpr size_t kFrom[] = {4, 5, 6, 7, 8, 11}, kTo[] = {3, 2, 0, 1, 23, 16};  // green .. orange, strum bar
+        for (size_t i = 0; i < std::size(kFrom); ++i) f.buttonMap[kFrom[i]] = f.buttonMap[kTo[i]];
     }
 
     // The page: TEX0 gives the size, the image upload the texels.

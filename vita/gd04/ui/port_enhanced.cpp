@@ -125,7 +125,7 @@ std::vector<Item> buildItems(qs::Vm& vm) {
         {Kind::Section, "controls", "CONTROLS", true, "Gamepads, mouse, touch and your setup's delay."},
         {Kind::Button, "gamepads", "Gamepads", true,
          "The Gamepad menu: each player's instrument and device, and every device's buttons (two per control), lit as "
-         "you press them. Also on the main menu's yellow fret."},
+         "you press them. Also on the main menu's Triangle button."},
 #if defined(__vita__)
         {Kind::Choice, "button_layout", "Button Layout", true,
          "The frets, green to orange. Layout 1: D-pad Left, L, R, Circle, Cross. Layout 2: D-pad Left, D-pad Up, Triangle, "
