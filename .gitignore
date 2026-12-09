@@ -60,3 +60,7 @@ param.sfo
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Python caches
+__pycache__/
+*.pyc

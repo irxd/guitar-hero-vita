@@ -1,6 +1,65 @@
-# gd04 → PS Vita: port plan
+# GH3 → PS Vita: plan
 
 Last updated: 2026-12-09
+
+## Direction (user's decision, 2026-12-09)
+
+A **reimplementation of GH3's PS2 version** for the Vita, reading the player's own PS2 disc
+(`SLUS_216.72`). Reason: the 360 data needs ~1 GB on desktop with a venue (below); the PS2 data was
+made for 32 MB. Reverse engineering of the PS2 disc and executable is allowed for this project
+(CLAUDE.md rule 2). The 360 sections further down stay as background: gd04's rules, formats and code
+are the main reference.
+
+Disc survey: `docs/ps2-survey.md`. In short: scripts, charts, song list and career are the 360 game
+with small PS2 changes; audio is PS-ADPCM and movies are MPEG-2 (both cheap, both already handled by
+GH Vita); textures, models and animation are new PS2 formats.
+
+### Phases (PS2)
+
+Each ends at a go / no-go gate. Desktop (WSL / Windows) first, Vita after Phase 2.
+
+**Phase P0: disc survey: done 2026-12-09.** Every archive member extracted; all QB decoded; charts
+equal to the 360's; audio decoded to WAV; tools in `tools/ps2/`.
+
+**Phase P1: data layer and a playable highway (desktop).**
+- C++ readers: HED/WAD/HDP, little-endian pak, PS2 QB (patch over gd-engine-core/gh3's reader),
+  `.mqb` charts, MSVp audio (PS-ADPCM, 6 channels, resample 33,075 → 48,000 Hz), VAGp sound effects.
+- Gameplay from gd04 (judge, HOPO, sustain, Star Power, scoring: `upstream/gd-game-04/docs/FINDINGS.md`),
+  with PS2 tuning values read from the PS2 `guitar_tweaks`.
+- A plain highway and HUD (our own drawing, no PS2 textures yet), song select from `gh3_songlist`.
+- **Gate P1:** every song plays to the end with autoplay, notes in time with the audio, on desktop.
+
+**Phase P2: textures, 2D and menus.**
+- `.img.ps2` / `.tex.ps2` decoder (palettised GS formats, swizzle), the game's highway gems, HUD and fonts.
+- The QB script runtime from gd04 on the PS2 scripts, for menus and flow (boot → main menu → quick
+  play → song → results). PS2-only natives to identify as they are called.
+- **Gate P2:** GH3's own menus and highway from the disc, on desktop.
+
+**Phase P3: Vita bring-up.** Reuse GH Vita's `vita/` layer (vitaGL, SDL3, shader rewrite, MPEG-2 movie
+worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
+
+**Phase P4: 3D: band, venues, crowd.** `.skin` / `.geom` / `.mdl` (VU1 packets), `.ske` / `.ska`
+animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts.
+**Gate P4:** one venue with the band at 30+ FPS on hardware.
+
+**Phase P5: the rest.** Career (tiers, encores, boss battles), co-op, face-off, battle, practice (the
+pre-slowed stems), store and Vault, saves, movies, release.
+
+### Code layout (decision needed before P1)
+
+Changes are too large for patches against gd04 alone. Proposal: our own `engine/` in this repo, compiling
+unchanged upstream files from `upstream/` where possible (gd-engine-core/gh3 readers, gd04 gameplay and
+script code), and keeping our own modified copies where needed, each marked
+`// Modified by <name> on <date>: <what>` (PolyForm NC allows this; attribution and non-commercial
+terms apply as in CLAUDE.md).
+
+### Quick win to consider
+
+GH3's PS2 songs need no FFmpeg (PS-ADPCM). GH Vita could gain **GH3 songs from the PS2 disc** in its
+Custom Songs with a small reader (charts via the PS2 QB reader, audio via MSVp), long before this
+reimplementation plays anything. In that repo it would be a Vita-side reader, as its Clone Hero songs are.
+
+## 360 research (background)
 
 ## Upstream pin
 
@@ -120,3 +179,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-09: Feasibility study (`docs/feasibility.md`). Workspace created, upstream cloned at the
   gd01 pin, desktop gd04 built (FFmpeg 62), all desktop tests pass on the user's original-release disc,
   peak-RSS upper bounds measured per venue (table above). Next: Phase 0 memory breakdown and shader dump.
+- 2026-12-09: **Direction changed to a PS2-version reimplementation** (user). RE allowed for this
+  project (CLAUDE.md rule 2). PS2 disc survey by two helper agents plus main session, key results
+  re-run by the main session (charts 423,237 notes both discs; QB 1,439 files, 0 bad):
+  `docs/ps2-survey.md`, tools in `tools/ps2/`. The 360 Phase 0 items above are no longer planned.
+  Next: decide the code layout, then Phase P1.

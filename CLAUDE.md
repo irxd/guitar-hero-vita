@@ -9,7 +9,9 @@ image at run time.
 
 **Direction change (2026-12-09):** the 360 data needs too much memory for the Vita, so the user
 chose a **reimplementation of the PS2 version of GH3**, reading the player's own PS2 disc and reusing
-what GDE's gd04 has learned about the game. The first step is a disc survey (PS2 vs 360 files).
+what GDE's gd04 has learned about the game. Disc survey done: `docs/ps2-survey.md`; PS2 tools in
+`tools/ps2/`; the PS2 disc is `dump/Guitar Hero III - Legends of Rock (USA).iso`, extracted data in
+`extracted/ps2/` (git-ignored). Phases P0–P5 are in `docs/port-plan.md`.
 Sections below that describe the gd04 port still apply to the 360 research and are updated as the
 PS2 plan forms.
 
