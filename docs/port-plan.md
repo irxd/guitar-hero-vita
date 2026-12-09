@@ -305,12 +305,14 @@ Vita-only deviations (labelled; all in `vita/gd04/render/gl_device.cpp` unless s
 - Dynamic vertex/index buffers are client arrays in CPU memory; static ones are VBOs.
 - Frame pacing is 60 Hz vsync only.
 - The core (Vulkan) device, foreign songs, MIDI input and CHD images are not in the Vita build.
-- First start writes `enhanced.json` with the Vita settings (local backends, every PC enhancement off,
-  GH3's own bloom / particles / self-shadow kept); the player's later changes stay (`vita_platform.cpp`).
-- Joypad frets (`vita/gd04/input/input.cpp`, the user's GH Vita layout, from its patches 0004 / 0050):
-  D-pad Left, L, R, Circle, Cross; strum D-pad Up / Down; Star Power Select; whammy either stick.
-  Outside a song D-pad Left is only Left; in a song Cross, Circle and D-pad Left are only frets
-  (Circle does not pause). GH Vita's Button Layout 2 / 3 choice is not here yet.
+- gd04's Enhanced defaults on the Vita (`vita/gd04/ui/port_settings.cpp`): local backends, 60 FPS, every
+  PC enhancement off; GH3's own bloom, particles and self-shadow kept.
+- Joypad frets (`vita/gd04/input/input.cpp`, from GH Vita's patches 0004, 0024, 0047, 0048, 0050): Enhanced >
+  Controls > Button Layout. 1 (default): D-pad Left, L, R, Circle, Cross. 2: D-pad Left, D-pad Up,
+  Triangle, Circle, Cross, strum on L / R. 3 (PS2): Rear Left or L2, L, R, Rear Right or R2, Cross.
+  Strum on D-pad Up / Down in 1 and 3; Star Power on Select; whammy on either stick. The rear
+  touchpad's halves are buttons in a song and while capturing a binding (outer 15% dead). A D-pad fret
+  is only its direction in the menus; in a song Cross, Circle and D-pad Left are only frets.
 
 **Phase P4: 3D: band, venues, crowd.** `.skin` / `.geom` / `.mdl` (VU1 packets), `.ske` / `.ska`
 animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts. The
@@ -522,3 +524,9 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   start screen, menu music and sound effects work; quick play shows the highway and notes on black (no
   venue until P4) with the song audio. Only 3 frets worked (gd04's L2 L1 R1 R2 Cross table): the
   user's GH Vita layout is now the default. Next: the user's check of the frets, then fps and memory.
+- 2026-12-10: User's check: all five frets work, Circle does not pause; chords often missed. Cause: gd04
+  applies `disallow_tolerance_strums` (a second strum while one is forming is a miss) to pads, where
+  every fret press strums; its own FINDINGS.md says guitars only. Fixed in `engine/src/game/player.cpp`
+  (all our builds). PC test of the judge: buttons 1-2 frames apart hit 0 of 3 chords before, 3 of 3 now
+  when pressed inside the window. Button Layouts 1 / 2 / 3 added. Both not yet checked on hardware (Vita
+  unreachable). Next: the user's check, then fps (`GD04_PERF=1`) and memory.

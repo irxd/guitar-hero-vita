@@ -3,8 +3,13 @@
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: PS Vita joypad frets (the user's
 // GH Vita layout: D-pad Left, L, R, Circle, Cross); a D-pad fret is only its direction outside a song;
 // in a song a menu helper button that is a fret is only that fret (Circle no longer pauses).
-// (From guitar-hero-vita patches 0004 and 0050, the same changes on gd01.)
+// On 2026-12-10: Button Layout 1 / 2 / 3 (Enhanced > Controls); the rear touchpad's halves as buttons.
+// (From guitar-hero-vita patches 0004, 0024, 0047, 0048 and 0050, the same changes on gd01.)
 #include "input/input.h"
+
+#if defined(__vita__)
+#include "vita_input.h"  // vita/src
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -164,6 +169,15 @@ const char* Input::profileName(Profile p) {
 // own symbols (Cross south, Circle east, Triangle north, Square west).
 // Select and the gyro trigger are Star Power in a song (force_mercury
 // kPad_Select [C]).
+#if defined(__vita__)
+// PS Vita: Enhanced > Button Layout, and the buttons the rear touchpad's halves press.
+static int gVitaLayout = 1;
+static constexpr SDL_GamepadButton kRearLeft = SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, kRearRight = SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1;
+namespace vita {
+void setButtonLayout(int layout) { gVitaLayout = layout == 2 || layout == 3 ? layout : 1; }
+}  // namespace vita
+#endif
+
 Input::Bindings Input::defaults(Profile p) {
     Bindings b;
     auto set = [&](Control c, std::vector<Source> s) { b[size_t(c)] = std::move(s); };
@@ -227,15 +241,34 @@ Input::Bindings Input::defaults(Profile p) {
     case Profile::Joypad:
 #if defined(__vita__)
         // PS Vita: no L2 / R2, so the table below leaves green and blue
-        // unplayable. The user's GH Vita layout: frets D-pad Left, L, R,
-        // Circle, Cross; strum on D-pad Up / Down; Star Power on Select;
-        // whammy on either stick.
+        // unplayable. GH Vita's three layouts (Enhanced > Button Layout);
+        // Star Power on Select, whammy on either stick.
         padCommon();
-        set(C::Green, {btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT)});
-        set(C::Red, {btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)});
-        set(C::Yellow, {btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)});
-        set(C::Blue, {btn(SDL_GAMEPAD_BUTTON_EAST)});
-        set(C::Orange, {btn(SDL_GAMEPAD_BUTTON_SOUTH)});
+        if (gVitaLayout == 2) {
+            // D-pad Left, D-pad Up, Triangle, Circle, Cross; strum on L / R.
+            set(C::Green, {btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT)});
+            set(C::Red, {btn(SDL_GAMEPAD_BUTTON_DPAD_UP)});
+            set(C::Yellow, {btn(SDL_GAMEPAD_BUTTON_NORTH)});
+            set(C::Blue, {btn(SDL_GAMEPAD_BUTTON_EAST)});
+            set(C::Orange, {btn(SDL_GAMEPAD_BUTTON_SOUTH)});
+            set(C::StrumUp, {btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)});
+            set(C::StrumDown, {btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)});
+        } else if (gVitaLayout == 3) {
+            // The PS2's L2 L1 R1 R2 Cross: the rear touchpad's halves stand in
+            // for L2 / R2 (a PS TV's controller has both); strum on D-pad Up / Down.
+            set(C::Green, {axis(Kind::AxisPos, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), btn(kRearLeft)});
+            set(C::Red, {btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)});
+            set(C::Yellow, {btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)});
+            set(C::Blue, {axis(Kind::AxisPos, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), btn(kRearRight)});
+            set(C::Orange, {btn(SDL_GAMEPAD_BUTTON_SOUTH)});
+        } else {
+            // D-pad Left, L, R, Circle, Cross; strum on D-pad Up / Down.
+            set(C::Green, {btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT)});
+            set(C::Red, {btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)});
+            set(C::Yellow, {btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)});
+            set(C::Blue, {btn(SDL_GAMEPAD_BUTTON_EAST)});
+            set(C::Orange, {btn(SDL_GAMEPAD_BUTTON_SOUTH)});
+        }
         set(C::Whammy, {axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_LEFTX), axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_RIGHTX)});
         set(C::Gyro, {btn(SDL_GAMEPAD_BUTTON_BACK)});
         break;
@@ -572,6 +605,18 @@ void Input::save() const {
 
 const Input::Bindings& Input::bindingsFor(const std::string& guid, Profile p) const {
     if (auto it = overrides_.find(guid); it != overrides_.end()) return it->second;
+#if defined(__vita__)
+    if (p == Profile::Joypad) {  // the chosen Button Layout
+        static const std::array<Bindings, 3> kLayouts = [] {
+            const int keep = gVitaLayout;
+            std::array<Bindings, 3> l;
+            for (int k = 0; k < 3; ++k) gVitaLayout = k + 1, l[size_t(k)] = defaults(Profile::Joypad);
+            gVitaLayout = keep;
+            return l;
+        }();
+        return kLayouts[size_t(gVitaLayout - 1)];
+    }
+#endif
     static const std::array<Bindings, 7> kDefaults = {defaults(Profile::XboxGuitar), defaults(Profile::XboxGuitarOld),
                                                       defaults(Profile::Ps2Guitar), defaults(Profile::RockBand),
                                                       defaults(Profile::Joypad), defaults(Profile::Keyboard),
@@ -745,10 +790,50 @@ void Input::handle(const SDL_Event& e, std::vector<InputEvent>& out) {
     case SDL_EVENT_FINGER_DOWN:
     case SDL_EVENT_FINGER_UP:
     case SDL_EVENT_FINGER_CANCELED:
+#if defined(__vita__)
+        // PS Vita: the rear touchpad's left / right half is a pad button, Rear
+        // Left / Rear Right, in a song and while a binding is captured. Its outer
+        // edges stay dead (the hands' grip). Fingers are counted per half, so a
+        // half is released with its last finger, also when the song has ended.
+        if (SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE) {
+            static std::unordered_map<SDL_FingerID, int> fingers;  // finger -> half (0 left, 1 right)
+            static std::array<int, 2> held{};
+            SDL_JoystickID pad = 0;
+            for (const auto& entry : pads_)
+                if (!pad || entry.first < pad) pad = entry.first;
+            int half = -1;
+            const bool down = e.type == SDL_EVENT_FINGER_DOWN;
+            if (down) {
+                constexpr float kEdge = 0.15f;
+                if (!(inGame() || capturing_) || e.tfinger.x < kEdge || e.tfinger.x > 1 - kEdge || fingers.count(e.tfinger.fingerID)) break;
+                half = e.tfinger.x >= 0.5f ? 1 : 0;
+                fingers[e.tfinger.fingerID] = half;
+                if (held[size_t(half)]++ > 0) break;
+            } else {
+                auto it = fingers.find(e.tfinger.fingerID);
+                if (it == fingers.end()) break;
+                half = it->second;
+                fingers.erase(it);
+                if (--held[size_t(half)] > 0) break;
+            }
+            if (!pad) break;
+            SDL_Event b{};
+            b.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+            b.gbutton.timestamp = e.tfinger.timestamp;
+            b.gbutton.which = pad;
+            b.gbutton.button = Uint8(half ? kRearRight : kRearLeft);
+            b.gbutton.down = down;
+            handle(b, out);
+            break;
+        }
+#endif
         device_ = -2;
         if (touch_) touchEvent(e.tfinger, e.type == SDL_EVENT_FINGER_DOWN, out);
         break;
     case SDL_EVENT_FINGER_MOTION:
+#if defined(__vita__)
+        if (SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE) break;  // the rear touchpad
+#endif
         if (touch_) touchMotion(e.tfinger);
         break;
     case SDL_EVENT_KEY_DOWN:
@@ -1041,6 +1126,10 @@ void Input::update(Pad& p, uint64_t ts, std::vector<InputEvent>& out) {
             if (!inGame() && c >= size_t(C::Green) && c <= size_t(C::Orange) && s.kind == Kind::Button &&
                 s.index >= SDL_GAMEPAD_BUTTON_DPAD_UP && s.index <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
                 continue;
+            // Likewise a strum on L / R (Button Layout 2): a strum is also the menus' Up / Down.
+            if (!inGame() && (c == size_t(C::StrumUp) || c == size_t(C::StrumDown)) && s.kind == Kind::Button &&
+                (s.index == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || s.index == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
+                continue;
 #endif
             now = now || sourceActive(p, s, was[c]);
         }
@@ -1288,6 +1377,10 @@ std::string Input::sourceName(const std::string& id, const Source& s) const {
                                                "LB", "RB", "D-Pad Up", "D-Pad Down", "D-Pad Left", "D-Pad Right", "Misc",
                                                "Paddle 1", "Paddle 2", "Paddle 3", "Paddle 4", "Touchpad", "Misc 2",
                                                "Misc 3", "Misc 4", "Misc 5", "Misc 6"};
+#if defined(__vita__)
+        if (s.index == kRearLeft) return "Rear Left";  // the rear touchpad's halves
+        if (s.index == kRearRight) return "Rear Right";
+#endif
         // PlayStation-style pads show their face-button symbols' names.
         if (const Pad* p = padById(id); p && s.index <= SDL_GAMEPAD_BUTTON_NORTH) {
             SDL_GamepadButtonLabel l = SDL_GetGamepadButtonLabel(p->pad, SDL_GamepadButton(s.index));

@@ -31,7 +31,6 @@ set(UPSTREAM_SOURCES
   ${UP}/data/qbkey.cpp
   ${UP}/script/pc_strings.cpp
   ${UP}/game/note_track.cpp
-  ${UP}/game/player.cpp
   ${UP}/game/match.cpp
   ${UP}/game/tuning.cpp
   ${UP}/game/song_db.cpp)

@@ -13,6 +13,8 @@
 //   main              -> arguments from ux0:data/gh3vita/args.txt (the Vita has no argv)
 //   SDL_GetBasePath   -> ux0:data/gh3vita/ (gd04 picks up the disc image there)
 //   SDL_GetPrefPath   -> ux0:data/gh3vita/ (settings, saves)
+//   SDL_CreateWindow  -> first adds a PS TV controller's L2 / R2 buttons to the triggers
+//   __cxa_throw       -> logs each C++ exception (bring-up aid)
 #include "vita_platform.h"
 
 #include <SDL3/SDL.h>
@@ -52,30 +54,8 @@ constexpr const char* kStderrPath = "ux0:data/gh3vita/stderr.log";
 constexpr int kVglRamThreshold = 16 * 1024 * 1024;
 bool gVglReady = false;
 
-// First start: gd04's Enhanced settings for the Vita (Vita deviation, docs/port-plan.md): the GL and
-// SDL ("local") backends and every PC enhancement off, GH3's own bloom, particles and self-shadow kept
-// (as tools/desktop-vita-settings.sh). Sharper Text & Sprites alone made the first texture load take
-// 15 s on hardware. Written only when there is no enhanced.json, so the player's choices stay.
-constexpr const char* kEnhancedPath = "ux0:data/gh3vita/enhanced.json";
-constexpr const char* kVitaEnhanced =
-    "{\"version\":4,\"settings\":{\"graphics_backend\":\"local\",\"audio_backend\":\"local\",\"sharp_ui\":\"off\","
-    "\"sharpening\":\"off\",\"antialiasing\":\"none\",\"ai_upscaling\":\"none\",\"bokeh\":\"none\",\"particles\":\"original\","
-    "\"bloom\":\"original\",\"cinematic_color\":\"off\",\"film_grain\":\"none\",\"chromatic\":\"none\",\"ssao\":\"none\","
-    "\"star_blur\":\"none\",\"shadows_all\":\"off\",\"more_lights\":\"none\",\"light_dust\":\"none\",\"color_grade\":\"off\","
-    "\"self_shadow\":\"original\"}}\n";
-
-void writeVitaEnhanced() {
-    SceIoStat st{};
-    if (sceIoGetstat(kEnhancedPath, &st) >= 0) return;
-    const SceUID f = sceIoOpen(kEnhancedPath, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
-    if (f < 0) return;
-    sceIoWrite(f, kVitaEnhanced, SceSize(std::strlen(kVitaEnhanced)));
-    sceIoClose(f);
-}
-
 __attribute__((constructor)) void vitaEarlyInit() {
     sceIoMkdir("ux0:data/gh3vita", 0777);
-    writeVitaEnhanced();
     setenv("GD04_LOG", kLogPath, 0);
     setenv("GD04_WINDOW_SIZE", "960x544", 0);
     scePowerSetArmClockFrequency(444);
@@ -189,6 +169,39 @@ int __wrap_main(int argc, char** argv) {
 const char* __wrap_SDL_GetBasePath(void) { return vita::kDataDir; }
 
 char* __wrap_SDL_GetPrefPath(const char* /*org*/, const char* /*app*/) { return SDL_strdup(vita::kDataDir); }
+
+// A PS TV controller's digital L2 / R2 (joystick b12 / b13) added to the triggers, for Button Layout 3
+// (from guitar-hero-vita) [verify on a PS TV]. The handheld has neither. Done when the window is made:
+// SDL_Init has opened the gamepads by then. All Vita pads share one GUID.
+static void addTriggerButtons() {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetJoysticks(&count);
+    if (!ids || count == 0) {
+        SDL_free(ids);
+        SDL_Log("vita: no joystick yet; L2 / R2 buttons not added to the triggers");
+        return;
+    }
+    const SDL_GUID guid = SDL_GetJoystickGUIDForID(ids[0]);
+    SDL_free(ids);
+    char* mapping = SDL_GetGamepadMappingForGUID(guid);
+    if (!mapping) {
+        SDL_Log("vita: no gamepad mapping for the Vita pad (%s); L2 / R2 buttons not added", SDL_GetError());
+        return;
+    }
+    std::string m = mapping;
+    SDL_free(mapping);
+    if (m.find("lefttrigger:b12") != std::string::npos) return;
+    if (!m.empty() && m.back() != ',') m += ',';
+    m += "lefttrigger:b12,righttrigger:b13,";
+    if (SDL_AddGamepadMapping(m.c_str()) < 0) SDL_Log("vita: L2 / R2 mapping refused: %s", SDL_GetError());
+}
+
+SDL_Window* __real_SDL_CreateWindow(const char* title, int w, int h, SDL_WindowFlags flags);
+
+SDL_Window* __wrap_SDL_CreateWindow(const char* title, int w, int h, SDL_WindowFlags flags) {
+    addTriggerButtons();
+    return __real_SDL_CreateWindow(title, w, h, flags);
+}
 
 // VitaSDK's newlib is built without C99 formats (_WANT_IO_C99_FORMATS unset): %zu, %td, %jd and %hhd
 // print literally and leave their argument for the next specifier, which then reads the wrong one.

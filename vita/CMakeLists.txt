@@ -43,7 +43,7 @@ find_package(SDL3 REQUIRED CONFIG)
 
 # --- gh3core: our PS2 data layer and the gd04 files it compiles unchanged (as engine/CMakeLists.txt) ---
 set(UPSTREAM_SOURCES
-  ${UP}/data/qbkey.cpp ${UP}/script/pc_strings.cpp ${UP}/game/note_track.cpp ${UP}/game/player.cpp
+  ${UP}/data/qbkey.cpp ${UP}/script/pc_strings.cpp ${UP}/game/note_track.cpp
   ${UP}/game/match.cpp ${UP}/game/tuning.cpp ${UP}/game/song_db.cpp)
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
   ${ENGINE}/src/data/*.cpp ${ENGINE}/src/script/*.cpp ${ENGINE}/src/game/*.cpp ${ENGINE}/src/audio/*.cpp)
@@ -103,6 +103,8 @@ target_link_libraries(gh3vita PRIVATE
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=main")
 # The data folder for gd04's base path (the disc image is found there) and pref path (settings, saves).
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=SDL_GetBasePath" "-Wl,--wrap=SDL_GetPrefPath")
+# A PS TV controller's L2 / R2 buttons on the triggers (vita_platform.cpp).
+target_link_options(gh3vita PRIVATE "-Wl,--wrap=SDL_CreateWindow")
 # newlib without C99 printf formats: %zu and friends rewritten (vita_platform.cpp).
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=vsnprintf" "-Wl,--wrap=snprintf")
 # Bring-up aid: C++ exceptions logged as they are thrown (vita_platform.cpp).
