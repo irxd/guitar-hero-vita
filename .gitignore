@@ -1,0 +1,47 @@
+# Upstream engine clone (its own git repo; pinned commit is recorded in docs/port-plan.md)
+/upstream/
+
+# Game data: NEVER commit (copyrighted, user-supplied)
+/dump/
+/original_isos/
+/extracted/
+*.iso
+*.ISO
+*.chd
+*.xex
+*.pak.xen
+*.pab.xen
+*.fsb.xen
+*.bik.xen
+*.xen
+*.bik
+
+# Screenshots and captures can contain game art
+*.bmp
+*.rgba
+/shots/
+
+# Reverse-engineering output: NEVER commit
+/ghidra/
+/decomp/
+
+# Build output
+/build/
+/build-*/
+*.vpk
+*.velf
+*.elf
+eboot.bin
+param.sfo
+
+# Scratch / logs
+/agents/scratch/
+*.log
+.vscode/
+
+# Release builds
+/dist/
+
+# OS metadata
+.DS_Store
+Thumbs.db
