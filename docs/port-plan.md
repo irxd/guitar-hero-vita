@@ -28,6 +28,24 @@ equal to the 360's; audio decoded to WAV; tools in `tools/ps2/`.
   with PS2 tuning values read from the PS2 `guitar_tweaks`.
 - A plain highway and HUD (our own drawing, no PS2 textures yet), song select from `gh3_songlist`.
 - **Gate P1:** every song plays to the end with autoplay, notes in time with the audio, on desktop.
+- **Status 2026-12-09: passed on the automated checks; a human play-test (timing by ear) is still open.**
+  - `engine/` (see its README): our PS2 data layer + audio + app; gd04's gameplay compiled unchanged.
+  - `formattest`: all paks and 1,439 QB files decode (0 bad, 0 unused bytes); 90 charts, 423,237 notes;
+    89 songs; tuning loads. Disc open 20 ms, scripts and song list ~70 ms.
+  - `gh3ps2 --selftest` (autoplay, simulated 60 fps), all 89 songs hit every note: Easy 28,945,
+    Medium 43,443, Hard 60,645, Expert 71,415.
+  - Real time with audio (dummy device, audio clock): *Slow Ride* Expert 551/551, *Through the Fire and
+    Flames* Expert 3,722/3,722, 0 misses; peak RSS 204-215 MB, mostly WSL's software GL (the game's
+    own data: 59 MB in the selftest).
+  - Audio (`audiotest`): decode matches `tools/ps2/msv.py` sample for sample (Slow Ride, 6 channels);
+    clock rate 1.0008-1.0025x real time, max 1 ms deviation, monotonic; decode ~0.9 ms CPU per second
+    of audio on the PC (6 channels, disc reads included); ~1 MB memory per song.
+  - Pitfall found: WSL's offscreen GL reports vsync but doesn't apply it (~3,700 fps, memory past
+    2 GB, 3 autoplay misses from stalls). The app now always caps at 240 fps.
+- **Open from P1:** VAGp sound effects (not started); the three stems summed at 0 dB clip (5,923
+  samples in Slow Ride's first 30 s): find GH3's mix levels; the audio clock holds then jumps one
+  device buffer (~23 ms) at song start; lag calibration setting; fret buttons don't light under autoplay;
+  a play-test by the user with a keyboard or gamepad.
 
 **Phase P2: textures, 2D and menus.**
 - `.img.ps2` / `.tex.ps2` decoder (palettised GS formats, swizzle), the game's highway gems, HUD and fonts.
@@ -195,3 +213,5 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   Next: decide the code layout, then Phase P1.
 - 2026-12-09: User decisions: code layout = our own `engine/` reusing upstream files (approved);
   GH3 PS2 songs in GH Vita deferred, kept under "Later" above. Next: Phase P1.
+- 2026-12-09: **Phase P1 built and checked** (main session: build setup, app; helper agents: data layer,
+  audio). Results under Phase P1 above. Next: the user's play-test, then Phase P2 (textures, menus).

@@ -82,6 +82,7 @@ PS2 plan forms.
 
 - WSL2 Ubuntu with VitaSDK at `/usr/local/vitasdk`, vitaGL and opus builds in `/root/build/`
   (set up for gd01; scripts in the sister repo's `tools/`).
+- Our engine: `tools/build-engine.sh` → `/root/build/gh3ps2/` (see `engine/README.md`).
 - Desktop reference build: `tools/build-desktop.sh` → `/root/build/gd04-linux/gd04` (with FFmpeg:
   without it no song plays, it quits after ~1.5 s with "no XMA decoder").
 - Ubuntu's `timeout` here (uutils) rejects a command whose first argument starts with `--`: wrap the
