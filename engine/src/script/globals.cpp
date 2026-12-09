@@ -36,7 +36,7 @@ void Globals::load(const Disc& disc) {
         SDL_Log("scripts: pak/qb.pak.ps2: %s", ex.what());
         throw;
     }
-    SDL_Log("scripts: %d QB files, %d globals (%.0f ms)", files_, int(values_.size()), double(SDL_GetTicksNS() - t0) / 1e6);
+    SDL_Log("scripts: %d QB files, %d globals (%.0f ms)", int(files_), int(values_.size()), double(SDL_GetTicksNS() - t0) / 1e6);
 }
 
 std::vector<qb::Item> Globals::expand(const qb::Struct& st) const {
