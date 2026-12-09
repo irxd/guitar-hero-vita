@@ -166,6 +166,14 @@ Font parseFont(const uint8_t* data, size_t size) {
         f.charMap[c] = d[kCharMap + c];
         maxIndex = std::max<uint16_t>(maxIndex, f.charMap[c]);
     }
+    // Characters the PS2's fonts lack (they would draw as glyph 0, an "A"): the nearest they have.
+    // For the port's own texts; GH3's use none of them.
+    static constexpr struct {
+        uint16_t from, to;
+    } kNearest[] = {{'"', '\''}, {';', ':'}, {'[', '('}, {']', ')'}, {'|', '/'}, {'`', '\''},
+                    {0x2018, '\''}, {0x2019, '\''}, {0x201C, '\''}, {0x201D, '\''}, {0x2013, '-'}, {0x2014, '-'}};
+    for (const auto& p : kNearest)
+        if (!f.charMap[p.from]) f.charMap[p.from] = f.charMap[p.to];
     for (size_t i = 0; i < f.buttonMap.size(); ++i) {
         f.buttonMap[i] = d[kButtonMap + i];
         maxIndex = std::max<uint16_t>(maxIndex, f.buttonMap[i]);

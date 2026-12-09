@@ -553,3 +553,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   changed as they load (`engine/src/script/globals.cpp`, `fixMenuLayout`): the button bar's right pill ends
   (`user_control_build_pills` puts them inside the body, whose square corners showed; all builds), and the
   setlist tabs' icons 14 units to the left (pad icons only). Checked on the PC (quick-play walk, screenshots).
+- 2026-12-10 (later): Gamepads / Enhanced, from the user's Vita screenshots: their button bar now uses the
+  PS2's menu font and spacing (`engine/shell/gd04/ui/port_screens.cpp`; it had the 360's), and characters the
+  PS2's fonts lack (`"`, `;`, brackets, curly quotes: drawn as an A) take the nearest they have
+  (`engine/src/data/font.cpp`). Checked on the PC (gamepads walk, screenshot). The walk `mouse` fails on
+  a 360-only check (the main menu's leaderboards entry): to adapt or drop.
