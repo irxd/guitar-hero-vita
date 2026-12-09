@@ -15,6 +15,21 @@
 *.bik.xen
 *.xen
 *.bik
+# PS2 version data (names to confirm in the disc survey)
+*.ps2
+*.vag
+*.vgs
+*.pss
+*.imf
+*.isf
+SLUS_*
+SLES_*
+SYSTEM.CNF
+
+# Emulator outputs: save states, memory and RAM dumps
+*.p2s
+*.dump
+*.mem
 
 # Screenshots and captures can contain game art
 *.bmp
