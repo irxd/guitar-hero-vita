@@ -45,19 +45,28 @@ animation, venue layout (no `.scn` on PS2: to study), lights and cameras from th
 **Phase P5: the rest.** Career (tiers, encores, boss battles), co-op, face-off, battle, practice (the
 pre-slowed stems), store and Vault, saves, movies, release.
 
-### Code layout (decision needed before P1)
+### Code layout (decided by the user, 2026-12-09)
 
-Changes are too large for patches against gd04 alone. Proposal: our own `engine/` in this repo, compiling
+Changes are too large for patches against gd04 alone. Decision: our own `engine/` in this repo, compiling
 unchanged upstream files from `upstream/` where possible (gd-engine-core/gh3 readers, gd04 gameplay and
 script code), and keeping our own modified copies where needed, each marked
 `// Modified by <name> on <date>: <what>` (PolyForm NC allows this; attribution and non-commercial
 terms apply as in CLAUDE.md).
 
-### Quick win to consider
+### Later: GH3 PS2 songs in GH Vita (deferred by the user, 2026-12-09)
 
-GH3's PS2 songs need no FFmpeg (PS-ADPCM). GH Vita could gain **GH3 songs from the PS2 disc** in its
-Custom Songs with a small reader (charts via the PS2 QB reader, audio via MSVp), long before this
-reimplementation plays anything. In that repo it would be a Vita-side reader, as its Clone Hero songs are.
+The user chose to focus on this reimplementation first; this stays on the list for later.
+
+GH3's PS2 songs need no FFmpeg (PS-ADPCM). GH Vita (`D:\Personal\guitar-hero-vita`) could gain
+**GH3 songs from the PS2 disc** in its Custom Songs with a small reader, as its Clone Hero songs have:
+- Song list: `gh3_songlist` + `permanent_songlist_props` from the PS2 `qb.pak.ps2` (title, artist, ids).
+- Charts: `songs\<id>.pak.ps2` → `<id>.mid.qb` (pak type `.mqb`), converted to GH1 gems as gd01's
+  `foreign_songs.cpp` does for the 360's GH3 charts (`chartFromDisc` with `gd::core::gh3`).
+- Audio: `MUSIC/<h>/<KEY>.IMF` (6 mono PS-ADPCM channels, 33,075 Hz, 0x20000 interleave), previews in
+  the matching `.ISF`.
+- Reuse: this repo's Phase P1 C++ readers (HED/WAD, PS2 pak, PS2 QB, MSVp) once they exist, so the
+  same code serves both projects.
+- When picked up: record it in GH Vita's `docs/port-plan.md` (where "other games' discs" is already planned).
 
 ## 360 research (background)
 
@@ -184,3 +193,5 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   re-run by the main session (charts 423,237 notes both discs; QB 1,439 files, 0 bad):
   `docs/ps2-survey.md`, tools in `tools/ps2/`. The 360 Phase 0 items above are no longer planned.
   Next: decide the code layout, then Phase P1.
+- 2026-12-09: User decisions: code layout = our own `engine/` reusing upstream files (approved);
+  GH3 PS2 songs in GH Vita deferred, kept under "Later" above. Next: Phase P1.
