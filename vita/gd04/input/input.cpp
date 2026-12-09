@@ -836,8 +836,8 @@ void Input::handle(const SDL_Event& e, std::vector<InputEvent>& out) {
 #endif
         if (touch_) touchMotion(e.tfinger);
 #if defined(__vita__)
-        // PS Vita: a finger dragged up or down in the menus scrolls them, the
-        // list following the finger.
+        // PS Vita: a finger dragged up or down in the menus moves the
+        // highlight the way the finger goes.
         if (auto it = fingers_.find(e.tfinger.fingerID); it != fingers_.end() && fingers_.size() == 1 && (!inGame() || menuOverSong_)) {
             constexpr float kRow = 45;  // menu units a step
             static uint64_t dragNs = 0;
@@ -845,7 +845,7 @@ void Input::handle(const SDL_Event& e, std::vector<InputEvent>& out) {
             const Finger& fg = it->second;
             if (fg.downNs != dragNs) dragNs = fg.downNs, dragY = fg.y0;
             while (fg.moved && fg.fret < 0 && std::abs(fg.my - dragY) >= kRow) {
-                const Action a = fg.my < dragY ? Action::Down : Action::Up;
+                const Action a = fg.my < dragY ? Action::Up : Action::Down;
                 dragY += fg.my < dragY ? -kRow : kRow;
                 emit(out, a, true, e.tfinger.timestamp, ControllerMode::Joypad, 0);
                 emit(out, a, false, e.tfinger.timestamp, ControllerMode::Joypad, 0);

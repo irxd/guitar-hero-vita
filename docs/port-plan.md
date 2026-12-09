@@ -542,3 +542,5 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   settings always on and, with Shake for Whammy, left out of Enhanced; no on-screen touch buttons; the
   "press any button" screen still needs a button. The 0x0500 GL error is gone (see the hardware findings).
   Next: the user's check of these, layouts 2 / 3, the rear touchpad.
+- 2026-12-10 (later): User's check on hardware: the pause menu by button and touch, ENHANCED on Square and
+  Button Layouts 2 / 3 work. The menu drag felt inverted: it now moves the highlight the way the finger goes.
