@@ -31,6 +31,69 @@ uint32_t le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | 
 
 constexpr uint32_t kLast = qbkey::key(".last");
 constexpr uint32_t kLast2 = qbkey::key("last");
+
+// The key of `name` from the key of `name + suffix`: qbkey's CRC-32 (no final XOR) run backwards
+// over the suffix. A step is c' = T[(c ^ b) & 0xFF] ^ (c >> 8); the 256 table entries have distinct
+// top bytes, so c''s top byte names the entry, and c = ((c' ^ T[i]) << 8) | (i ^ b).
+constexpr uint32_t keyWithoutSuffix(uint32_t k, std::string_view suffix) {
+    for (size_t s = suffix.size(); s-- > 0;) {
+        uint32_t i = 0;
+        while (i < 256 && (qbkey::detail::kTable[i] >> 24) != (k >> 24)) ++i;
+        const uint8_t b = uint8_t(qbkey::detail::lower(suffix[s]));
+        k = ((k ^ qbkey::detail::kTable[i]) << 8) | ((i ^ b) & 0xFF);
+    }
+    return k;
+}
+static_assert(keyWithoutSuffix(qbkey::key("pill_128.img.ps2"), ".img.ps2") == qbkey::key("pill_128"), "CRC run backwards");
+static_assert(qbkey::key("pill_128.img.ps2") == 0x21984C93u && qbkey::key("pill_128") == 0x78E291E1u, "docs/ps2-textures.md keys");
+
+// The 2D highway's art: gd04's 360 texture key (global_gfx.tex, gd04 docs/highway.md section 5) and
+// the PS2 image of the same part in images/highway [I: matched by name and part; checked by eye].
+// Colours in fret order: green, red, yellow, blue, orange.
+struct HighwayArt {
+    uint32_t key360;
+    const char* ps2;
+};
+constexpr HighwayArt kHighwayArt[] = {
+    // Gem2D / hammer
+    {0x151EE874, "button_green01"}, {0x27DD8DC4, "button_red01"}, {0x39E35D20, "button_yellow01"},
+    {0xC715D48D, "button_blue01"}, {0xA5A7F110, "button_orange01"},
+    {0x59C6A636, "button_green_hammer01"}, {0xD51DD55E, "button_red_hammer01"}, {0x9E1B6D3E, "button_yellow_hammer01"},
+    {0xD326251A, "button_blue01_hammer"}, {0x0243B96C, "button_orange_hammer01"},
+    {0x6FB9F94E, "button_starpower01"}, {0x5BDA8E6A, "button_starpower_hammer01"},
+    // Star2D / hammer
+    {0xC2C8127D, "star_green_01"}, {0xBDB47035, "star_red_01"}, {0xCE93E0D6, "star_yellow_01"},
+    {0xC76F7566, "star_blue_01"}, {0xE8D694D6, "star_orange_01"},
+    {0x22E10D71, "star_green_hammer01"}, {0x5C5C9114, "star_red_hammer01"}, {0x76D89EA6, "star_yellow_hammer01"},
+    {0xB695B723, "star_blue_hammer01"}, {0xEA804AF4, "star_orange_hammer01"},
+    // BattleGEM / hammer
+    {0x06485C80, "battlemode_shredder01g"}, {0xAE484472, "battlemode_shredder01r"}, {0xD9987563, "battlemode_shredder01y"},
+    {0xCEA8D3F0, "battlemode_shredder01b"}, {0x36381741, "battlemode_shredder01o"},
+    {0x4E605076, "battlemode_shredder01g_hammer"}, {0xDADBCA9A, "battlemode_shredder01r_hammer"},
+    {0xAB496E94, "battlemode_shredder01y_hammer"}, {0xD6C32766, "battlemode_shredder01b_hammer"},
+    {0x486C2688, "battlemode_shredder01o_hammer"},
+    // Whammy2D
+    {0xB47133C1, "whammybar_green"}, {0x6C97B6C6, "whammybar_red"}, {0xEC463E7A, "whammybar_yellow"},
+    {0x037E6D2C, "whammybar_blue"}, {0xCA034A7A, "whammybar_orange"},
+    {0xE78E1A35, "whammybar_starpower"}, {0x2A589F46, "whammybar_dead"},
+    // fretbars, sidebar, star power glow, bolt, string
+    {0xC1832175, "fretbar_large01"}, {0x9C77551B, "fretbar_med01"}, {0xBB0ED6C7, "fretbar_small01"},
+    {0x7F2DACD6, "sidebar01"}, {0x72B4DF7E, "starpower_sidegrade"}, {0x9D12571C, "big_lighning01"}, {0x2ED9AC77, "string"},
+    // the now bar: neck; per colour head (cap), lit head (capl), lip, mid2, down
+    {0x90C16FBD, "nowbar_neck"},
+    {0x42B576FB, "nowbar_green_cap01"}, {0x2A2FFBB4, "nowbar_red_cap01"}, {0x043BD094, "nowbar_yellow_cap01"},
+    {0xC9901DA2, "nowbar_blue_cap01"}, {0x49DED95F, "nowbar_orange_cap01"},
+    {0xDF92D29E, "nowbar_green_capl01"}, {0x39991412, "nowbar_red_capl01"}, {0x02D920F1, "nowbar_yellow_capl01"},
+    {0xCDAE1EA5, "nowbar_blue_capl01"}, {0x0E22DEC0, "nowbar_orange_capl01"},
+    {0xCABC5F5B, "nowbar_green_lip"}, {0x46C4F2B5, "nowbar_red_lip"}, {0x6A87F755, "nowbar_yellow_lip"},
+    {0x7DCDB59B, "nowbar_blue_lip"}, {0x6AA1B221, "nowbar_orange_lip"},
+    {0x8DA374D1, "nowbar_green_mid02"}, {0xE539F99E, "nowbar_red_mid02"}, {0xCB2DD2BE, "nowbar_yellow_mid02"},
+    {0x06861F88, "nowbar_blue_mid02"}, {0x86C8DB75, "nowbar_orange_mid02"},
+    {0x31966E14, "nowbar_green_down"}, {0x8EDDCCC9, "nowbar_red_down01"}, {0xB59DF82A, "nowbar_yellow_down01"},
+    {0x7AEAC67E, "nowbar_blue_down01"}, {0xB966061B, "nowbar_orange_down01"},
+    // hit flames, spark, whammy hold
+    {0xA38B2820, "note_hit01"}, {0x9E700D1C, "note_hit01_blue"}, {0x44E7B154, "lil_spark"}, {0x736906DE, "whammy_hold_01"},
+};
 constexpr uint32_t kFlagPath = 0x20;
 constexpr size_t kPathBytes = 160;
 
@@ -116,7 +179,35 @@ Pak Pak::load(const Disc& disc, const std::string& pakPath) {
             }
         }
     }
-    return fromBytes(std::move(header), headerSize, pakPath);
+    Pak p = fromBytes(std::move(header), headerSize, pakPath);
+    // The PS2's 2D highway art is loose (images/highway/*.img.ps2) where the 360 has it in the global
+    // zone's global_gfx.tex: added to the global zone pak as .img members under the 360 keys gd04's
+    // highway asks for (kHighwayArt).
+    std::string lower = pakPath;
+    for (char& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (lower.size() >= 15 && lower.compare(lower.size() - 15, 15, "/global.pak.xen") == 0) {
+        static constexpr uint32_t kImg = qbkey::key(".img");
+        int added = 0, missing = 0;
+        for (const HighwayArt& a : kHighwayArt) {
+            const std::string path = std::string("images/highway/") + a.ps2 + ".img.ps2";
+            if (!disc.exists(path)) {
+                ++missing;
+                continue;
+            }
+            const Bytes img = disc.read(path);
+            PakEntry e;
+            e.type = kImg;
+            e.offset = uint32_t(p.buf_.size());  // pos 0: dataOffset() = offset
+            e.size = uint32_t(img.size());
+            e.fullName = a.key360;
+            e.name = qbkey::key(a.ps2);
+            p.buf_.insert(p.buf_.end(), img.begin(), img.end());
+            p.entries_.push_back(e);
+            ++added;
+        }
+        SDL_Log("pak: %s: %d PS2 highway images added under gd04's keys (%d missing)", pakPath.c_str(), added, missing);
+    }
+    return p;
 }
 
 Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
@@ -156,6 +247,16 @@ Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
     // ".fnt" members by fullName, so present them that way. The PS2 scripts fall back to text_a4
     // (`missing_font`), and gd04 falls back to text_a1, which the PS2 disc lacks: text_a1 is
     // added as a second name for text_a4.
+    // PS2 .img members have no names either; the image header's word at 0x04 is
+    // qbkey("<name>.img.ps2") (docs/ps2-textures.md). gd04's texture cache keys an .img by its
+    // fullName and short name, and the scripts ask for qbkey("<name>"): set both from the header.
+    static constexpr uint32_t kImg = qbkey::key(".img");
+    for (PakEntry& e : p.entries_) {
+        if (e.type != kImg || e.fullName || e.name || e.size < 8) continue;
+        const uint32_t key = le32(p.buf_.data() + e.dataOffset() + 4);
+        e.fullName = key;
+        e.name = keyWithoutSuffix(key, ".img.ps2");
+    }
     static constexpr uint32_t kFnc = qbkey::key(".fnc"), kFnt = qbkey::key(".fnt");
     static constexpr uint32_t kTextA4 = qbkey::key("text_a4"), kTextA1 = qbkey::key("text_a1");
     bool hasA1 = false;

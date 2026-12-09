@@ -97,11 +97,20 @@ P2 status (2026-12-09):
   - Menu art is per flow state: `pak/flow_state/<state>/<state>.pak.ps2` (1,526 `.img`), loaded by
     `SetPakManCurrentBlock`.
 - Open:
-  - Wire the PS2 textures into gd04's texture cache:
-    - `.img` keyed by header name;
-    - `.tex` / `.stex` through `decodeTexDict`;
-    - per-flow-state paks on `SetPakManCurrentBlock`;
-    - no 360 scene path on PS2 models (P4).
+  - Textures in gd04's texture cache:
+    - Done: `.img` pak members keyed by their header (the script key recovered by running the CRC
+      backwards over `.img.ps2`); per-flow-state paks found by `SetPakManCurrent` through the path
+      translator; the PS2's loose 2D highway art (`images/highway`, 76 images) added to the global zone
+      pak under the 360 keys gd04's highway uses (`kHighwayArt` in `data/pak.cpp`).
+    - Seen in the quick-play walk (screenshots in the scratchpad only):
+      - the main menu in the PS2 title font;
+      - the song with the PS2's gems, star gems, now-bar buttons, strings, fretbars and score.
+    - Still to do:
+      - the highway surface: gd04 takes it from the guitarist's scene materials; the PS2 has
+        `images/highway/highway_<name>_fm_01`, which needs a PS2 `data/scene.cpp`, the start of P4;
+      - menu backdrops (a movie on the 360; GD04_SKIP_MOVIES in these runs);
+      - `.stex` dictionaries;
+      - the button bar's wording and font (gd04's PC help bar).
   - PS2 loader natives answered as stubs, listed in `ps2_natives.cpp` and logged.
   - Unhandled natives:
     - menu music: PreloadSoundStream, StopSoundStream, EnableMenuMusic, SetMenuMusicVolume,
@@ -280,3 +289,6 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   **quick-play walk passes on the PS2 disc** (boot → menus → song with PS2 audio → results → autosave →
   setlist). PS2 platform answers, memory card and save-successor natives added. Next: the textures in
   gd04's texture cache (per-flow-state paks), then SFX and menu music.
+- 2026-12-09: The PS2 textures reach the screen through gd04's unchanged texture cache and highway
+  (`.img` keys from the header, the PS2 highway art under gd04's keys). Next: the highway surface (a
+  PS2 `data/scene.cpp`), menu backdrops, SFX and menu music.

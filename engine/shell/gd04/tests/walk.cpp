@@ -49,17 +49,17 @@ Walk::Walk(const std::string& name) : name_(name) {
         {"ps2_memcard_load_no_save_boot_fs", {C}, 30000, true},
         // The PS2 asks about the guitar controller after the save, before the press-start screen.
         {"bootup_using_guitar_controller_fs", {C}, 30000, true},
-        {"bootup_press_any_button_fs", {C}, 30000},
+        {"bootup_press_any_button_fs", {"wait", "wait", "shot:press_start", C}, 30000},  // shot: only with GD04_WALK_SHOTS
         {"bootup_using_guitar_controller_fs", {C}, 60000, true},  // only without a save [C data: flow_path.md]
         {"main_menu_fs", {}, 60000},
     };
     if (name == "quickplay" || name == "lose") {
         steps_ = boot;
-        steps_.push_back({"main_menu_fs", {D, D, C}, 10000});  // career, co-op career, QUICKPLAY
+        steps_.push_back({"main_menu_fs", {"wait", "wait", "shot:main_menu", D, D, C}, 10000});  // career, co-op career, QUICKPLAY
         // The keyboard's Enter selects in the menus (the owner's rule: Enter is Start).
         steps_.push_back({"quickplay_select_difficulty_fs", {"key:Return"}, 20000});
-        steps_.push_back({"quickplay_setlist_fs", {"clear:topscores", C}, 20000});
-        steps_.push_back({"song", {}, 30000});
+        steps_.push_back({"quickplay_setlist_fs", {"clear:topscores", "wait", "wait", "shot:setlist", C}, 20000});
+        steps_.push_back({"song", {"wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "shot:song"}, 30000});
         steps_.push_back({"song_over", {}, 600000});
         if (name == "lose") {
             // A few steps on the fail menu, over the paused song (screenshots).
