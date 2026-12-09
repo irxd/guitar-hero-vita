@@ -323,10 +323,6 @@ Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
         pos += (en.flags & kFlagPath) ? 32 + kPathBytes : 32;
     }
     if (!p.ended_) throw std::runtime_error(p.name_ + ": no .last entry");
-    // PS2 fonts are ".fnc" members keyed only by pakName (docs/ps2-fonts.md). gd04's UI looks for
-    // ".fnt" members by fullName, so present them that way. The PS2 scripts fall back to text_a4
-    // (`missing_font`), and gd04 falls back to text_a1, which the PS2 disc lacks: text_a1 is
-    // added as a second name for text_a4.
     // PS2 .img members have no names either; the image header's word at 0x04 is
     // qbkey("<name>.img.ps2") (docs/ps2-textures.md). gd04's texture cache keys an .img by its
     // fullName and short name, and the scripts ask for qbkey("<name>"): set both from the header.
@@ -343,20 +339,31 @@ Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
         const auto d = descs.find(key);
         e.name = d != descs.end() ? d->second : e.fullName;
     }
+    // PS2 fonts are ".fnc" members keyed only by pakName (docs/ps2-fonts.md). gd04's UI looks for
+    // ".fnt" members by fullName, so present them that way. The PS2 scripts fall back to text_a4
+    // (`missing_font`), and gd04 falls back to text_a1, which the PS2 disc lacks: text_a1 is
+    // added as a second name for text_a4.
     static constexpr uint32_t kFnc = qbkey::key(".fnc"), kFnt = qbkey::key(".fnt");
-    static constexpr uint32_t kTextA4 = qbkey::key("text_a4"), kTextA1 = qbkey::key("text_a1");
-    bool hasA1 = false;
-    const PakEntry* a4 = nullptr;
+    // The same for the button glyphs: the PS2 scripts' gh3_button_font is `buttonsxenon` (the
+    // 360's name, kept in guitar_menu.qb) and gd04 draws "\b<n>" from buttonsxenon, but the PS2's
+    // button font is buttonsps2, whose button map matches the scripts' codes (\b4..\b8 frets, \ba
+    // start, \bb strum) [C: PS2 scripts add_user_control_helper, docs/ps2-fonts.md].
+    static constexpr struct {
+        uint32_t has, alias;
+    } kFontAliases[] = {{qbkey::key("text_a4"), qbkey::key("text_a1")}, {qbkey::key("buttonsps2"), qbkey::key("buttonsxenon")}};
     for (PakEntry& e : p.entries_) {
         if (e.type != kFnc) continue;
         e.type = kFnt;
         if (!e.fullName) e.fullName = e.pakName;
-        hasA1 |= e.fullName == kTextA1;
-        if (e.fullName == kTextA4) a4 = &e;
     }
-    if (a4 && !hasA1) {
-        PakEntry alias = *a4;
-        alias.fullName = alias.pakName = kTextA1;
+    for (const auto& a : kFontAliases) {
+        const auto has = [&](uint32_t k) {
+            return std::find_if(p.entries_.begin(), p.entries_.end(), [&](const PakEntry& e) { return e.type == kFnt && e.fullName == k; });
+        };
+        const auto src = has(a.has);
+        if (src == p.entries_.end() || has(a.alias) != p.entries_.end()) continue;
+        PakEntry alias = *src;
+        alias.fullName = alias.pakName = a.alias;
         p.entries_.push_back(alias);
     }
     return p;

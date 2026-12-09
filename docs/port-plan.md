@@ -131,7 +131,12 @@ P2 status (2026-12-09):
         highway.
     - Still to do:
       - `.stex` dictionaries;
-      - the button bar's wording and font (gd04's PC help bar).
+    - Done: **the button bar.** Its wording and text font were already the PS2 scripts' own; its
+      fret and strum glyphs were missing. gd04 draws `\b<n>` from `buttonsxenon`, which the PS2
+      scripts also name, but the disc only has `buttonsps2`: the pak reader adds that second name
+      (`docs/ps2-fonts.md`). The help bar and the setlist tabs now show the PS2's buttons.
+      gd04's own GAMEPADS pill on the main menu stays (its controller screen); whether the Vita
+      keeps it is for P3.
   - PS2 loader natives answered as stubs, listed in `ps2_natives.cpp` and logged (now also
     ClearSceneGraph, HackSetReverbPlease, memdeleteheap; GetLanguage answers English, GetHeapSize 0).
     The quick-play walk logs no unhandled call.
@@ -333,3 +338,5 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-09: Sound done: SFX.WAD effects (the PS2's AddSfxHeader table), menu music and setlist
   previews streamed from their `.ISF` files; our `audio/sfx` replaces gd04's (`docs/ps2-sound.md`).
   The last unhandled natives answered. Next: the button bar, `.stex`, a pass over the other menus.
+- 2026-12-09: Button bar done: the PS2's button font under the name gd04 draws glyphs from; help
+  bar and setlist tabs show the PS2's fret and strum buttons. Next: `.stex`, a pass over the other menus.

@@ -30,6 +30,11 @@ C = checked on all 5 fonts, I = inference.
 - Global `missing_font = $fontgrid_text_a4`. The scripts ask for fonts the PS2 disc does not have:
   `text_a1` (26 uses), `text_a3`, `text_a5`, `text_a6`, `text_a10_large`, `text_a11`, `dialog`, `small`,
   `debug`. I: they fall back to `missing_font`, i.e. `text_a4`.
+- Button glyphs: the help bar (`add_user_control_helper`) writes `\b4`..`\b8` (frets), `\ba` (start)
+  and `\bb` (strum bar) in `gh3_button_font`, which the PS2's `guitar_menu.qb` still sets to the 360's
+  `buttonsxenon` (C). The PS2 has only `buttonsps2`; its button map matches those codes (C: drawn in
+  the quick-play walk). The port's pak reader gives `buttonsps2` the second name `buttonsxenon`, the
+  name gd04 draws `\b` glyphs from, as it gives `text_a4` the name `text_a1`.
 
 ## Layout
 

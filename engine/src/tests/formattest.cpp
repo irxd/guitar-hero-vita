@@ -192,6 +192,21 @@ int main(int argc, char** argv) {
             }
             check(backdrop, "main_menu_fs names menu_main_bg GH3_Main_Menu_BG (its loader script)");
         }
+        // The fonts under the names gd04 asks for: text_a1 (its fallback) and buttonsxenon (the
+        // "\b<n>" glyphs) are the PS2's text_a4 and buttonsps2 (data/pak.cpp).
+        {
+            bool a1 = false, buttons = false;
+            try {
+                const Pak global = Pak::load(*disc, "zones/global/global.pak.ps2");
+                for (const PakEntry& e : global.entries()) {
+                    a1 |= e.type == qbkey::key(".fnt") && e.fullName == qbkey::key("text_a1");
+                    buttons |= e.type == qbkey::key(".fnt") && e.fullName == qbkey::key("buttonsxenon");
+                }
+            } catch (const std::exception& ex) {
+                std::printf("  global: %s\n", ex.what());
+            }
+            check(a1 && buttons, "global pak has the fonts text_a1 and buttonsxenon (PS2 text_a4, buttonsps2)");
+        }
 
         // Highway surfaces: every guitarist body's pak (musician_body desc_id Guitarist_<Name>_Outfit*,
         // its `pak` path as gd04's band::pakPath writes it) gives gd04's highway material
