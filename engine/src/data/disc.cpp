@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: rewritten for the PS2 disc (ISO9660 image
-// or folder; DATAP.HED / DATAP.WAD members by path; shared handles under a mutex); same public API.
+// or folder; DATAP.HED / DATAP.WAD members by path; shared handles under a mutex; sceIo on the Vita); same public API.
 #include "data/disc.h"
 
 #include <algorithm>
@@ -11,6 +11,10 @@
 #include <stdexcept>
 #include <system_error>
 #include <unordered_set>
+
+#if defined(__vita__)
+#include <psp2/io/fcntl.h>
+#endif
 
 #include "data/pak.h"
 #include "data/qbkey.h"
@@ -44,29 +48,55 @@ std::string normalise(const std::string& p) {
 
 uint32_t le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 
-int seek64(std::FILE* f, uint64_t offset) {
-#if defined(_WIN32)
-    return _fseeki64(f, static_cast<long long>(offset), SEEK_SET);
+// A backing file's handle (Disc::Backing::f): 0 when closed.
+#if defined(__vita__)
+// sceIo: 64-bit offsets (VitaSDK newlib's off_t is 32-bit: fseeko stops at 2 GB).
+intptr_t openFile(const std::string& path) {
+    const SceUID fd = sceIoOpen(path.c_str(), SCE_O_RDONLY, 0);
+    return fd < 0 ? 0 : intptr_t(fd) + 1;
+}
+void closeFile(intptr_t h) { sceIoClose(SceUID(h - 1)); }
+bool readAt(intptr_t h, uint64_t offset, void* dst, size_t size) {
+    auto* p = static_cast<uint8_t*>(dst);
+    while (size > 0) {
+        const int n = sceIoPread(SceUID(h - 1), p, SceSize(size), SceOff(offset));
+        if (n <= 0) return false;
+        p += n, offset += uint64_t(n), size -= size_t(n);
+    }
+    return true;
+}
+uint64_t sizeOf(intptr_t h) {
+    const SceOff end = sceIoLseek(SceUID(h - 1), 0, SCE_SEEK_END);
+    return end < 0 ? 0 : uint64_t(end);
+}
 #else
-    return fseeko(f, static_cast<off_t>(offset), SEEK_SET);
+std::FILE* fileOf(intptr_t h) { return reinterpret_cast<std::FILE*>(h); }
+intptr_t openFile(const std::string& path) { return reinterpret_cast<intptr_t>(std::fopen(path.c_str(), "rb")); }
+void closeFile(intptr_t h) { std::fclose(fileOf(h)); }
+bool readAt(intptr_t h, uint64_t offset, void* dst, size_t size) {
+#if defined(_WIN32)
+    if (_fseeki64(fileOf(h), static_cast<long long>(offset), SEEK_SET) != 0) return false;
+#else
+    if (fseeko(fileOf(h), static_cast<off_t>(offset), SEEK_SET) != 0) return false;
+#endif
+    return std::fread(dst, 1, size, fileOf(h)) == size;
+}
+uint64_t sizeOf(intptr_t h) {
+#if defined(_WIN32)
+    _fseeki64(fileOf(h), 0, SEEK_END);
+    return static_cast<uint64_t>(_ftelli64(fileOf(h)));
+#else
+    fseeko(fileOf(h), 0, SEEK_END);
+    return static_cast<uint64_t>(ftello(fileOf(h)));
 #endif
 }
-
-uint64_t size64(std::FILE* f) {
-#if defined(_WIN32)
-    _fseeki64(f, 0, SEEK_END);
-    return static_cast<uint64_t>(_ftelli64(f));
-#else
-    fseeko(f, 0, SEEK_END);
-    return static_cast<uint64_t>(ftello(f));
 #endif
-}
 
 }  // namespace
 
 Disc::~Disc() {
     for (Backing& b : backing_)
-        if (b.f) std::fclose(b.f);
+        if (b.f) closeFile(b.f);
 }
 
 void Disc::add(Entry e) {
@@ -136,19 +166,19 @@ void Disc::readBacking(uint32_t backing, uint64_t offset, void* dst, size_t size
     Backing& b = backing_[backing];
     if (!b.f) {
         size_t open = 0;
-        for (const Backing& o : backing_) open += o.f != nullptr;
+        for (const Backing& o : backing_) open += o.f != 0;
         if (open >= kMaxOpenFiles) {  // close the least recently used loose file (never the image: backing 0 in image mode)
             Backing* lru = nullptr;
             for (Backing& o : backing_)
                 if (o.f && (!lru || o.lastUse < lru->lastUse)) lru = &o;
-            if (lru) std::fclose(lru->f), lru->f = nullptr;
+            if (lru) closeFile(lru->f), lru->f = 0;
         }
-        b.f = std::fopen(b.realPath.c_str(), "rb");
+        b.f = openFile(b.realPath);
         if (!b.f) throw std::runtime_error("cannot open " + b.realPath);
     }
     b.lastUse = ++useClock_;
     if (size == 0) return;
-    if (seek64(b.f, offset) != 0 || std::fread(dst, 1, size, b.f) != size)
+    if (!readAt(b.f, offset, dst, size))
         throw std::runtime_error("read failed: " + b.realPath);
 }
 
@@ -189,12 +219,12 @@ bool Disc::addHed(const Bytes& hed, uint32_t wadBacking, uint64_t wadOffset, uin
 }
 
 bool Disc::openImage(std::string& error) {
-    backing_.push_back(Backing{path_, std::fopen(path_.c_str(), "rb"), 0});
+    backing_.push_back(Backing{path_, openFile(path_), 0});
     if (!backing_[0].f) {
         error = path_ + ": cannot open";
         return false;
     }
-    const uint64_t imageSize = size64(backing_[0].f);
+    const uint64_t imageSize = sizeOf(backing_[0].f);
     uint8_t pvd[kSector];
     try {
         if (imageSize < 17 * kSector) throw std::runtime_error("too small");
@@ -271,7 +301,7 @@ bool Disc::openFolder(std::string& error) {
             ec.clear();
             continue;
         }
-        backing_.push_back(Backing{fromPathGeneric(it->path()), nullptr, 0});
+        backing_.push_back(Backing{fromPathGeneric(it->path()), 0, 0});
         loose.push_back(Entry{std::move(rel), uint32_t(backing_.size() - 1), 0, size});
     }
     if (ec) {

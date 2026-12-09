@@ -59,7 +59,9 @@ private:
     };
     struct Backing {
         std::string realPath;
-        std::FILE* f = nullptr;  // opened lazily (folder mode), kept open
+        // Opened lazily (folder mode), kept open; 0: closed. A FILE* on desktop; on the Vita an sceIo
+        // descriptor + 1 (its newlib's off_t is 32-bit, and the PS2 image is 4.3 GB).
+        intptr_t f = 0;
         uint64_t lastUse = 0;
     };
     const Entry* find(const std::string& path, bool logMissing = true) const;

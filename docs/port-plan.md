@@ -254,6 +254,41 @@ P2 status (2026-12-09):
 **Phase P3: Vita bring-up.** Reuse GH Vita's `vita/` layer (vitaGL, SDL3, shader rewrite, MPEG-2 movie
 worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
 
+P3 status (2026-12-09): **the Vita build compiles, links and packs a VPK; not yet run on hardware.**
+- Build: `tools/build-vita.sh` → `/root/build/gh3vita/gh3vita.vpk` (about 4 MB). `vita/CMakeLists.txt`
+  compiles the same sources as the desktop shell through `engine/cmake/gh3_shell_sources.cmake`, which
+  picks each file by precedence: dropped, `vita/gd04/<path>` (Vita override), `engine/src/<path>`,
+  `engine/shell/gd04/<path>`, upstream. Our Vita files build clean at `-Wall -Wextra`.
+- Platform (`vita/src/vita_platform.cpp`): data folder `ux0:data/gh3vita/` (the PS2 `.iso` goes here),
+  log `ux0:data/gh3vita/gh3vita.log`, one-shot arguments from `args.txt`, 224 MB heap, 2 MB main
+  stack, extended memory (ATTRIBUTE2=12); vitaGL keeps 16 MB of main RAM free (`ram_threshold`).
+- Disc reads use sceIo on the Vita (`engine/src/data/disc.cpp`): newlib's `off_t` there is 32-bit and
+  the `.iso` is 4.3 GB.
+- Render device (`vita/gd04/render/gl_device.cpp`): gd04's GL 3.3 device rewritten for vitaGL.
+  Shaders go through `vita/src/shader_convert.cpp` (std140 blocks flattened to plain uniforms, then
+  the sister's GLSL ES 1.00 rewrite). Desktop check: `tools/check-vita-shaders.sh` converts the 15
+  stages of gd04's render sources and validates them with glslangValidator: 15 of 15 valid.
+  gd04's Xenos shader translation (`xenos_glsl.cpp`, the 360 materials) is not covered: P4.
+- Stubs, logged when reached: foreign songs, MIDI input, CHD images, the core (Vulkan) device.
+- LiveArea: **placeholder** art (`tools/make-livearea-art.py`, procedural, our own); title ID
+  `GHPV00001` and the name "GH3 PS2 Vita" are placeholders too. Final name and art: the user's call.
+- Hardware loop: `tools/vita-loop.sh` (vitacompanion; set `VITA_IP`). Needs the Vita on the network and
+  the PS2 `.iso` copied to `ux0:data/gh3vita/` first (4.3 GB: over USB is quickest).
+- Not done yet, all on hardware: first boot, input layout (buttons → frets), audio output, memory and
+  fps, the P1 items deferred to the play-test, the practice sync, the boot black frame.
+
+Vita-only deviations (labelled; all in `vita/gd04/render/gl_device.cpp` unless said):
+- Shaders are GLSL ES 1.00 with plain uniforms, not GLSL 3.30 with uniform blocks.
+- No internal frame and no 360 gamma pass: the game draws straight to the 960x544 screen.
+- No GPU queries, depth textures or `copyDepth`; render targets are RGBA8 with a depth-stencil
+  renderbuffer.
+- BC-compressed textures are decoded to RGBA8 on the CPU; R8 is uploaded as luminance.
+- Sampler state is set per texture (no sampler objects); a texture with one level uses the
+  non-mipmapped filter.
+- Dynamic vertex/index buffers are client arrays in CPU memory; static ones are VBOs.
+- Frame pacing is 60 Hz vsync only.
+- The core (Vulkan) device, foreign songs, MIDI input and CHD images are not in the Vita build.
+
 **Phase P4: 3D: band, venues, crowd.** `.skin` / `.geom` / `.mdl` (VU1 packets), `.ske` / `.ska`
 animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts. The
 models' textures: `.stex` / `.tex` dictionaries (decoded; keyed by record key; whether their rows
@@ -452,3 +487,9 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   scale. Both fixed: the HUD pak by mode, and the art drawn at the 360 size (1P and the PS2's 2P tables).
   The co-op, face-off and battle walks now take a screenshot in the song. Recommendation: go to P3;
   the user decides.
+- 2026-12-09: P3 started (user). Vita build: CMake project in `vita/` sharing the shell's source
+  selection (`engine/cmake/gh3_shell_sources.cmake`), sceIo disc reads, a vitaGL render device, shader
+  conversion checked on desktop (15/15 valid GLSL ES 1.00), placeholder LiveArea art. The VPK builds.
+  The Vita was not reachable (192.168.18.75, the sister's last address), so no hardware run yet.
+  Next: the user copies the PS2 `.iso` to `ux0:data/gh3vita/` and starts vitacompanion, then
+  `VITA_IP=<ip> tools/vita-loop.sh --install`.

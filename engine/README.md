@@ -60,4 +60,19 @@ The target compiles gd04's own source list, which it reads from gd04's CMakeList
 
 `gd-engine-core` and `rtmidi` come from `upstream/`, as in gd04's own build.
 
+The selection lives in `cmake/gh3_shell_sources.cmake`, shared with the Vita build.
+
+## Vita build (Phase P3)
+
+`vita/CMakeLists.txt` compiles the same sources for the Vita, with Vita overrides in `vita/gd04/<path>`
+taking precedence (render device, stubs) and the platform layer in `vita/src/`.
+
+```bash
+wsl -d Ubuntu -u root -- bash /mnt/d/Personal/gh3-vita/tools/build-vita.sh          # → /root/build/gh3vita/gh3vita.vpk
+wsl -d Ubuntu -u root -- bash /mnt/d/Personal/gh3-vita/tools/check-vita-shaders.sh  # shader conversion, on desktop
+wsl -d Ubuntu -u root -- env VITA_IP=<ip> bash /mnt/d/Personal/gh3-vita/tools/vita-loop.sh --install
+```
+
+On the Vita, the PS2 disc `.iso` goes in `ux0:data/gh3vita/`; the log is `ux0:data/gh3vita/gh3vita.log`.
+
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine.
