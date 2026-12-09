@@ -292,5 +292,29 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
     for (const char* n : {"ShowStencilShadow", "HideStencilShadow", "SetPS2DOFZ", "BCSND_UpdateSound"}) vm.addNative(n, yes);
     // Obj_GetID (should_display_debug_info, a debug overlay's check): no object, so no overlay.
     vm.addNative("Obj_GetID", [](Vm&, ScriptRun&, qb::Struct&) { return false; });
+    // start_gem_scroller: gd04 replaces the script with its native song start, which skips the PS2
+    // script's loads: LoadPak 'pak/oogame/oogame.pak' and the mode's HUD art, a pak of the
+    // guitar_hud map (pak/guitar_hud/<pak>/: the rock meter, score counter, star power tubes; on
+    // the 360 they are in the global zone). The pak: coop_career for p2_career / p2_coop, faceoff
+    // for p2_faceoff (and p2_pro_faceoff: the PS2 script's test for it lacks its `$` and is never
+    // true, which would leave the two-player meter without its art; gd04 shows it), battle for
+    // p2_battle or a boss battle, career otherwise [C: PS2 script start_gem_scroller].
+    qs::Native gd04Start = vm.native(K("start_gem_scroller"));
+    vm.addNative("start_gem_scroller", [gd04Start](Vm& v, ScriptRun& run, qb::Struct& p) {
+        const qb::Value* gm = v.global(K("game_mode"));
+        const uint32_t mode = gm ? keyOf(gm) : 0;
+        const char* hud = "career";
+        if (mode == K("p2_career") || mode == K("p2_coop")) hud = "coop_career";
+        else if (mode == K("p2_faceoff") || mode == K("p2_pro_faceoff")) hud = "faceoff";
+        else if (mode == K("p2_battle") || Vm::number(v.global(K("boss_battle")), 0) == 1) hud = "battle";
+        qb::Struct oogame;
+        oogame.items.push_back(qb::Item{0, Vm::makeString("pak/oogame/oogame.pak")});
+        v.run(K("LoadPak"), oogame);
+        qb::Struct block;
+        Vm::set(block, K("map"), Vm::makeKey(K("guitar_hud")));
+        Vm::set(block, K("pak"), Vm::makeKey(K(hud)));
+        v.run(K("SetPakManCurrentBlock"), block);
+        return gd04Start ? gd04Start(v, run, p) : false;
+    });
     SDL_Log("ps2: natives added (memory card, flow successor, PS2 loaders as stubs)");
 }

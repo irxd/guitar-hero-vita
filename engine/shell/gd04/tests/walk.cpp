@@ -42,6 +42,12 @@ std::string flowState(FrontEnd& fe) {
 
 Walk::Walk(const std::string& name) : name_(name) {
     const Action C = Action::Confirm, D = Action::Down, B = Action::Back;
+    // A song step's ops: wait as quickplay's does (the HUD in, notes on the highway), then a screenshot.
+    auto songShot = [] {
+        std::vector<Op> ops(45, Op("wait"));
+        ops.push_back(Op("shot:song"));
+        return ops;
+    };
     // Boot -> press any button -> save -> main menu -> Quickplay ->
     // difficulty -> setlist -> song -> results [C: flow_path.md].
     std::vector<Step> boot = {
@@ -785,7 +791,7 @@ Walk::Walk(const std::string& name) : name_(name) {
         steps_.push_back({"coop_career_setlist_fs", {C}, 20000});
         // Player 1 GUITAR, player 2 moved to BASS / RHYTHM [C choose_part_menu_select_part].
         steps_.push_back({"coop_career_choose_part_fs", {C, P2C}, 20000});
-        steps_.push_back({"song", {}, 30000});
+        steps_.push_back({"song", songShot(), 30000});
         steps_.push_back({"song_over", {}, 600000});
         steps_.push_back({"coop_career_newspaper_fs", {"check:mag_photo"}, 30000});
     } else if (name == "faceoff" || name == "proface" || name == "battle") {
@@ -815,7 +821,7 @@ Walk::Walk(const std::string& name) : name_(name) {
         steps_.push_back({"mp_faceoff_battle_help_fs", {C}, 20000, true});  // battle: GH3's battle help
         if (name == "proface") steps_.push_back({"mp_faceoff_select_difficulty_fs", {C}, 20000});
         else steps_.push_back({"mp_faceoff_select_difficulty_fs", {C, P2C}, 20000});
-        steps_.push_back({"song", {}, 30000});
+        steps_.push_back({"song", songShot(), 30000});
         steps_.push_back({"song_over", {}, 900000});
         steps_.push_back({"mp_faceoff_newspaper_fs", {"check:mag_photo"}, 120000});
     } else if (name == "escquit") {

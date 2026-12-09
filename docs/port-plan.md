@@ -68,7 +68,8 @@ P2 status (2026-12-09):
   - Our files replace gd04's by path: data/disc, pak, qb, font, texture, scene; game/chart; script/globals and
     bytecode; audio/song_stream (`.h` and `.cpp`: the IMF through our MSVp reader, stems reordered to
     gd04's guitar, rhythm, song).
-  - Shell-only modified copies go in `engine/shell/gd04/<path>` (tests/walk.cpp: the PS2 boot).
+  - Shell-only modified copies go in `engine/shell/gd04/<path>` (tests/walk.cpp: the PS2 boot and menus;
+    render/hud2d.cpp and render/hud2p.cpp: the PS2's half-size HUD art).
   - gd04's `natives_flow.cpp` is compiled with `addFlowNatives` renamed; `engine/shell/ps2_natives.cpp`
     wraps it.
   - gd04 sources that would include upstream's `data/disc.h` or `audio/song_stream.h` through the
@@ -206,6 +207,49 @@ P2 status (2026-12-09):
     steps, reports 0). A fade's timing in the headless run; to look at with the Vita build.
   - Not PS2-specific: gd04 logs the same `UNHANDLED arithmetic` lines in setup_songtags and other setup
     scripts on the 360 disc; left as upstream.
+  - **In-song HUD** (found in the gate review):
+    - The HUD art was missing (quick play: 44,060 sprite draws without a texture). The PS2's
+      `start_gem_scroller` script loads `pak/oogame/oogame.pak` and picks the HUD's pak with
+      `SetPakManCurrentBlock map=guitar_hud`: `coop_career` for co-op, `faceoff`, `battle` (also
+      boss battles) or `career`. gd04 replaced that script with a native, so neither ran.
+      `shell/ps2_natives.cpp` now does both, then calls gd04's native. Pro face-off takes the face-off
+      HUD; the PS2 script's own test for it lacks a `$` and is never true. 0 missing textures since.
+    - The PS2's HUD art is half the 360's size (`hud_rock_body` 128x128; gd04's 360 layout puts the
+      bulbs' centre at 128,128 of the body). gd04 drew it at the texture's size: a small meter, the score
+      outside its frame.
+      - 1P (`render/hud2d.cpp` copy): a sprite with no size in the layout is drawn at twice its texture's
+        size.
+      - 2P (`render/hud2p.cpp` copy, which reads the PS2's own `*_hud_2d_elements` tables):
+        - The PS2 tables give most parts their 360 size as `dims`.
+        - The face-off and co-op meter bodies get dims 256x256 on a 128x128 texture. Their children
+          stay in the texture's half-size space: crystals at 32,32 vs the 360's 64,64; the face-off
+          needle 8x37 at 64,64; the co-op lights at 64,16 vs 128,32.
+        - So a sprite with no dims is drawn at twice its texture's size. A child of a sprite whose
+          dims are twice its texture has its offset and dims doubled.
+        - Battle's meter parts hang from a container with no texture, at the 360's offsets: unchanged.
+        - This rule is read from the tables, not from the PS2 executable [verify against the game].
+      - Seen in screenshots: quick play, co-op, face-off and battle HUDs whole, at the 360 size.
+      - Still open: co-op's needle isn't visible; its z (3) is under the body's (5) in the table, and it
+        was already missing before this change. The battle extras (steal hands, death meter, alerts:
+        `images/battle`) keep their texture size, which has not been checked against the 360. The 1P
+        multiplier's nixie digit is faint.
+
+**P2 gate review (2026-12-09).** Gate: "GH3's own menus and highway from the disc, on desktop."
+- Menus: every flow the walks cover runs on the PS2's own scripts, art, fonts and sounds. That covers
+  boot, main menu, quick play, career with hub, store and vault, co-op, face-off, battle and boss
+  battles, options, setlist tabs, pause, practice and results. 12 of the 14 walks pass with no
+  unhandled call.
+  - Boot fails only on its known single black frame in the headless run.
+  - Practice fails only the wall-clock × speed check, by WSL timing (gd04 on the 360 disc fails it
+    the same way here).
+- Highway: the PS2's gems, star gems, now-bar, strings, fretbars and each guitarist's highway surface;
+  all 89 songs play to the end (P1). The HUD is now the PS2's own art in 1P and the three 2P modes.
+- Not in P2 by plan: 3D (band, venue, crowd, the hub's character: P4); movies.
+- Carried to P3 / later: the P1 items deferred by the user; the three battle samples without a sample
+  (`global_sfx_addresses_ps2`); pre-slowed practice stems; the HUD items above; the boot black frame
+  and the practice timing, to measure on hardware.
+- **Recommendation: go to P3 (Vita bring-up).** None of the open items blocks bringing up the Vita
+  build. The decision is the user's.
 
 **Phase P3: Vita bring-up.** Reuse GH Vita's `vita/` layer (vitaGL, SDL3, shader rewrite, MPEG-2 movie
 worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
@@ -403,3 +447,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   Practice fails only its wall-clock sync check, and gd04 on the 360 disc fails the same check on
   this PC (speed 0.67: 48 ms late), so it is the headless WSL timing; to measure on hardware (P3).
   Next: P2's gate review, then P3 (Vita bring-up).
+- 2026-12-09: P2 gate review. The in-song HUD had no art (gd04's native skipped the PS2's HUD pak
+  loads in `start_gem_scroller`) and, once loaded, drew the PS2's half-size art at the 360 layout's
+  scale. Both fixed: the HUD pak by mode, and the art drawn at the 360 size (1P and the PS2's 2P tables).
+  The co-op, face-off and battle walks now take a screenshot in the song. Recommendation: go to P3;
+  the user decides.
