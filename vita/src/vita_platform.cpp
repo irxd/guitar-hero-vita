@@ -9,20 +9,29 @@
 // ux0:data/gh3vita/gh3vita.log (main.cpp's openLogFile), GD04_WINDOW_SIZE asks for the Vita's screen,
 // and the clocks go to their maximum.
 // Linker redirects (-Wl,--wrap=<symbol>, vita/CMakeLists.txt):
+//   vsnprintf, snprintf -> %zu, %td, %jd, %hhd rewritten for newlib without C99 formats
 //   main              -> arguments from ux0:data/gh3vita/args.txt (the Vita has no argv)
 //   SDL_GetBasePath   -> ux0:data/gh3vita/ (gd04 picks up the disc image there)
 //   SDL_GetPrefPath   -> ux0:data/gh3vita/ (settings, saves)
 #include "vita_platform.h"
 
 #include <SDL3/SDL.h>
+#include <psp2/io/dirent.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 #include <vitaGL.h>
 
+#include <strings.h>
+
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <typeinfo>
 #include <string>
 #include <vector>
 
@@ -39,17 +48,70 @@ namespace {
 
 constexpr const char* kLogPath = "ux0:data/gh3vita/gh3vita.log";
 constexpr const char* kArgsPath = "ux0:data/gh3vita/args.txt";
+constexpr const char* kStderrPath = "ux0:data/gh3vita/stderr.log";
 constexpr int kVglRamThreshold = 16 * 1024 * 1024;
 bool gVglReady = false;
 
+// First start: gd04's Enhanced settings for the Vita (Vita deviation, docs/port-plan.md): the GL and
+// SDL ("local") backends and every PC enhancement off, GH3's own bloom, particles and self-shadow kept
+// (as tools/desktop-vita-settings.sh). Sharper Text & Sprites alone made the first texture load take
+// 15 s on hardware. Written only when there is no enhanced.json, so the player's choices stay.
+constexpr const char* kEnhancedPath = "ux0:data/gh3vita/enhanced.json";
+constexpr const char* kVitaEnhanced =
+    "{\"version\":4,\"settings\":{\"graphics_backend\":\"local\",\"audio_backend\":\"local\",\"sharp_ui\":\"off\","
+    "\"sharpening\":\"off\",\"antialiasing\":\"none\",\"ai_upscaling\":\"none\",\"bokeh\":\"none\",\"particles\":\"original\","
+    "\"bloom\":\"original\",\"cinematic_color\":\"off\",\"film_grain\":\"none\",\"chromatic\":\"none\",\"ssao\":\"none\","
+    "\"star_blur\":\"none\",\"shadows_all\":\"off\",\"more_lights\":\"none\",\"light_dust\":\"none\",\"color_grade\":\"off\","
+    "\"self_shadow\":\"original\"}}\n";
+
+void writeVitaEnhanced() {
+    SceIoStat st{};
+    if (sceIoGetstat(kEnhancedPath, &st) >= 0) return;
+    const SceUID f = sceIoOpen(kEnhancedPath, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+    if (f < 0) return;
+    sceIoWrite(f, kVitaEnhanced, SceSize(std::strlen(kVitaEnhanced)));
+    sceIoClose(f);
+}
+
 __attribute__((constructor)) void vitaEarlyInit() {
     sceIoMkdir("ux0:data/gh3vita", 0777);
+    writeVitaEnhanced();
     setenv("GD04_LOG", kLogPath, 0);
     setenv("GD04_WINDOW_SIZE", "960x544", 0);
     scePowerSetArmClockFrequency(444);
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
+}
+
+// Bring-up aid, GH3VITA_WATCHDOG=<seconds> (args.txt): when the log has not grown for that long, this
+// thread faults on purpose, so the crash dump (tools/vita-loop.sh decodes it) shows where the main
+// thread is stuck.
+int watchdogThread(SceSize, void* argp) {
+    const int limit = *static_cast<int*>(argp);
+    SceOff last = -1;
+    int still = 0;
+    for (;;) {
+        sceKernelDelayThread(1000 * 1000);
+        SceIoStat st{};
+        const SceOff size = sceIoGetstat(kLogPath, &st) < 0 ? -1 : st.st_size;
+        still = size == last ? still + 1 : 0;
+        last = size;
+        if (still >= limit) {
+            std::fprintf(stderr, "gh3vita: watchdog: the log has not grown for %d s; faulting for a crash dump\n", limit);
+            *static_cast<volatile int*>(nullptr) = 0;
+        }
+    }
+    return 0;
+}
+
+void startWatchdog() {
+    static int seconds = 0;
+    const char* v = std::getenv("GH3VITA_WATCHDOG");
+    seconds = v ? std::atoi(v) : 0;
+    if (seconds <= 0) return;
+    const SceUID t = sceKernelCreateThread("gh3vita watchdog", watchdogThread, 64 /* highest user priority: busy workers must not starve it */, 0x4000, 0, 0, nullptr);
+    if (t >= 0) sceKernelStartThread(t, sizeof seconds, &seconds);
 }
 
 }  // namespace
@@ -74,6 +136,23 @@ extern "C" {
 // variables instead (GD04_FLOWLOG=1, ...).
 int __real_main(int argc, char** argv);
 
+// The first .iso in the data folder, found with sceIo: gd04 looks for one next to the program
+// (platform/disc_picker.cpp, std::filesystem), but stat() with newlib's 32-bit off_t cannot describe
+// a 4.3 GB file, so it is skipped there and gd04 waits on its "choose your disc" screen.
+static std::string findDataIso() {
+    const SceUID d = sceIoDopen("ux0:data/gh3vita");
+    if (d < 0) return {};
+    std::string found;
+    SceIoDirent e{};
+    while (found.empty() && sceIoDread(d, &e) > 0) {
+        const size_t n = std::strlen(e.d_name);
+        if (n > 4 && SCE_S_ISREG(e.d_stat.st_mode) && strcasecmp(e.d_name + n - 4, ".iso") == 0)
+            found = std::string(vita::kDataDir) + e.d_name;
+    }
+    sceIoDclose(d);
+    return found;
+}
+
 int __wrap_main(int argc, char** argv) {
     static std::vector<std::string> words;
     static std::vector<char*> args;
@@ -90,13 +169,82 @@ int __wrap_main(int argc, char** argv) {
         std::fclose(f);
         sceIoRemove(kArgsPath);
     }
+    // The disc image as the first argument (a path in args.txt, later, still wins).
+    if (std::string iso = findDataIso(); !iso.empty()) words.insert(words.begin(), iso);
     for (std::string& w : words) args.push_back(w.data());
     args.push_back(nullptr);
-    return __real_main(int(args.size() - 1), args.data());
+    // gd04 prints its fatal errors (no window, no renderer) to stderr: kept in a file.
+    std::freopen(kStderrPath, "w", stderr);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    startWatchdog();
+    for (size_t i = 1; i + 1 < args.size(); ++i) std::fprintf(stderr, "gh3vita: argument %u: %s\n", unsigned(i), args[i]);
+    const int code = __real_main(int(args.size() - 1), args.data());
+    std::fprintf(stderr, "gh3vita: main returned %d\n", code);
+    // Out explicitly: returning from main has left the process running (SDL's shutdown with vitaGL
+    // owning the display) [verify which part].
+    sceKernelExitProcess(code);
+    return code;
 }
 
 const char* __wrap_SDL_GetBasePath(void) { return vita::kDataDir; }
 
 char* __wrap_SDL_GetPrefPath(const char* /*org*/, const char* /*app*/) { return SDL_strdup(vita::kDataDir); }
+
+// VitaSDK's newlib is built without C99 formats (_WANT_IO_C99_FORMATS unset): %zu, %td, %jd and %hhd
+// print literally and leave their argument for the next specifier, which then reads the wrong one.
+// SDL_Log reaches newlib through vsnprintf; gd04 also calls snprintf with %zx. Both get the format
+// rewritten: z and t dropped (size_t and ptrdiff_t are 32-bit here), j -> ll, hh -> h.
+int __real_vsnprintf(char* buf, size_t size, const char* fmt, va_list ap);
+
+static const char* c99Format(const char* fmt, char* out, size_t outSize) {
+    bool changed = false;
+    size_t o = 0;
+    for (const char* p = fmt; *p && o + 3 < outSize; ++p) {
+        out[o++] = *p;
+        if (*p != '%') continue;
+        if (p[1] == '%') {
+            out[o++] = *++p;
+            continue;
+        }
+        while (p[1] && o + 3 < outSize && std::strchr("-+ #0123456789.*", p[1])) out[o++] = *++p;
+        if (p[1] == 'z' || p[1] == 't') ++p, changed = true;
+        else if (p[1] == 'j') ++p, out[o++] = 'l', out[o++] = 'l', changed = true;
+        else if (p[1] == 'h' && p[2] == 'h') ++p, changed = true;
+    }
+    if (!changed || o + 3 >= outSize) return fmt;  // nothing to do, or too long: as given
+    out[o] = 0;
+    return out;
+}
+
+int __wrap_vsnprintf(char* buf, size_t size, const char* fmt, va_list ap) {
+    char fixed[1024];
+    return __real_vsnprintf(buf, size, c99Format(fmt, fixed, sizeof fixed), ap);
+}
+
+int __wrap_snprintf(char* buf, size_t size, const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    char fixed[1024];
+    const int n = __real_vsnprintf(buf, size, c99Format(fmt, fixed, sizeof fixed), ap);
+    va_end(ap);
+    return n;
+}
+
+// Bring-up aid: every C++ exception thrown, with its type and message, in the log (gd04 catches
+// some and only shows them on screen). GH3VITA_TRACE=0 turns it off.
+[[noreturn]] void __real___cxa_throw(void* thrown, std::type_info* type, void (*destroy)(void*));
+
+[[noreturn]] void __wrap___cxa_throw(void* thrown, std::type_info* type, void (*destroy)(void*)) {
+    static const bool on = [] {
+        const char* v = std::getenv("GH3VITA_TRACE");
+        return !v || std::strcmp(v, "0") != 0;
+    }();
+    if (on) {
+        void* obj = thrown;
+        const char* what = typeid(std::exception).__do_catch(type, &obj, 1) ? static_cast<std::exception*>(obj)->what() : "";
+        SDL_Log("vita trace: C++ exception %s: %s", type->name(), what);
+    }
+    __real___cxa_throw(thrown, type, destroy);
+}
 
 }  // extern "C"

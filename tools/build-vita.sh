@@ -18,5 +18,5 @@ VITAGL_DIR="${VITAGL_DIR-/root/build/vitagl}"
 [ -f "$OUT/build.ninja" ] || cmake -S "$REPO/vita" -B "$OUT" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DGH3_VITAGL_DIR="$VITAGL_DIR"
-cmake --build "$OUT" -- "$@"
+cmake --build "$OUT" -- "$@" || { echo "build failed" >&2; exit 1; }
 ls -la "$OUT/gh3vita.vpk" 2>/dev/null || true

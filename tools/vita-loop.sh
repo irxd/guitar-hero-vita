@@ -35,7 +35,7 @@
 #                    '--song smokeonthewater --autoplay' (written to
 #                    ux0:data/gh3vita/args.txt; the game reads and deletes it)
 #
-# Output: agents/scratch/runs/<timestamp>/ with gh3vita.log, memory.log (only
+# Output: agents/scratch/runs/<timestamp>/ with gh3vita.log, stderr.log, memory.log (only
 # written on an allocation failure), new crash dumps (decoded with
 # tools/parse-core.sh) and summary.txt (perf and memory lines).
 set -euo pipefail
@@ -157,7 +157,7 @@ if [ "$launch" = 1 ]; then
 fi
 
 echo "== collect logs into $RUN"
-for f in gh3vita.log memory.log; do
+for f in gh3vita.log stderr.log memory.log; do
     curl -s --ftp-method nocwd -o "$RUN/$f" "$FTP/ux0:/data/gh3vita/$f" || rm -f "$RUN/$f"
     [ -s "$RUN/$f" ] || rm -f "$RUN/$f"
 done
@@ -193,6 +193,7 @@ fi
         grep -iE 'error|fail|assert|abort' "$RUN/gh3vita.log" | tail -n 20 || true
         echo "-- last lines"
         tail -n 5 "$RUN/gh3vita.log"
+        [ -f "$RUN/stderr.log" ] && { echo "-- stderr"; tail -n 10 "$RUN/stderr.log"; }
     else
         echo "no gh3vita.log on the Vita"
     fi

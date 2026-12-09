@@ -8,6 +8,11 @@
 #include "data/pak.h"
 #include "data/qbkey.h"
 
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
+
+#include <exception>
+
 void Globals::add(const qb::File& file) {
     for (const qb::Section& s : file.sections) values_[s.name] = s.value;
     ++files_;
@@ -16,14 +21,22 @@ void Globals::add(const qb::File& file) {
 void Globals::load(const Disc& disc) {
     // PS2: DATAP member pak/qb.pak.ps2 with pak/qb.pab.ps2 (Pak::load appends it); every
     // entry of type .qb, as on the 360 [C: 459 entries, docs/ps2-survey.md].
-    Pak pak = Pak::load(disc, "pak/qb.pak.ps2");
-    constexpr uint32_t kQb = qbkey::key(".qb");
-    for (const PakEntry& e : pak.entries()) {
-        if (e.type != kQb) continue;
-        auto span = pak.data(e);
-        add(qb::decode(span.first, span.second));
+    // gd04's loadData only shows a failure here on screen: logged too (the Vita has no console).
+    const uint64_t t0 = SDL_GetTicksNS();
+    try {
+        Pak pak = Pak::load(disc, "pak/qb.pak.ps2");
+        constexpr uint32_t kQb = qbkey::key(".qb");
+        for (const PakEntry& e : pak.entries()) {
+            if (e.type != kQb) continue;
+            auto span = pak.data(e);
+            add(qb::decode(span.first, span.second));
+        }
+        pcstrings::applyToGlobals(*this);  // PC wording (GD04-039)
+    } catch (const std::exception& ex) {
+        SDL_Log("scripts: pak/qb.pak.ps2: %s", ex.what());
+        throw;
     }
-    pcstrings::applyToGlobals(*this);  // PC wording (GD04-039)
+    SDL_Log("scripts: %d QB files, %d globals (%.0f ms)", files_, int(values_.size()), double(SDL_GetTicksNS() - t0) / 1e6);
 }
 
 std::vector<qb::Item> Globals::expand(const qb::Struct& st) const {

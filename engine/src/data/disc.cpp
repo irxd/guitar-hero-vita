@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #if defined(__vita__)
+#include <SDL3/SDL_log.h>
 #include <psp2/io/fcntl.h>
 #endif
 
@@ -337,6 +338,9 @@ std::unique_ptr<Disc> Disc::open(const std::string& path, std::string& error) {
     d->path_ = path;
     std::error_code ec;
     const bool folder = fs::is_directory(toPath(path), ec);
+#if defined(__vita__)
+    SDL_Log("disc: opening %s (%s)", path.c_str(), folder ? "folder" : "image");
+#endif
     try {
         if (!(folder ? d->openFolder(error) : d->openImage(error))) return nullptr;
     } catch (const std::exception& e) {

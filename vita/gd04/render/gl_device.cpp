@@ -194,6 +194,15 @@ void setMember(const UMember& u, const uint8_t* block) {
     }
 }
 
+// Bring-up aid: each start-up step in the log (GH3VITA_TRACE=0 turns it off), to see where a hang is.
+void trace(const char* step, const std::string& what = {}) {
+    static const bool on = [] {
+        const char* v = SDL_getenv("GH3VITA_TRACE");
+        return !v || std::strcmp(v, "0") != 0;
+    }();
+    if (on) SDL_Log("vita trace: %s%s%s", step, what.empty() ? "" : " ", what.c_str());
+}
+
 // Bring-up aid: a program's sources as vitaGL got them, ux0:data/gh3vita/shaders/<label>.<vs|fs>.glsl.
 void dumpShader(const std::string& label, const char* stage, const std::string& src) {
     static const bool on = [] {
@@ -325,14 +334,24 @@ bool VitaDevice::init(std::string& error) {
     SDL_Log("render: vitaGL %s on %s (%dx%d, BC formats CPU-decoded)", info_.version.c_str(), info_.gpu.c_str(), vita::kScreenWidth,
             vita::kScreenHeight);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    // No GL_PACK_ALIGNMENT: vitaGL rejects it (GL_INVALID_ENUM, hardware 2026-12-09), and readPixels
+    // reads RGBA rows, aligned anyway. Errors the setup calls leave would fail the next texture.
+    for (int i = 0; i < 8; ++i) {
+        const GLenum e = glGetError();
+        if (e == GL_NO_ERROR) break;
+        SDL_Log("render (vita): setup left GL error 0x%04x", unsigned(e));
+    }
+    trace("pixel store set");
     const uint8_t whitePixel[4] = {255, 255, 255, 255};
     TexLevel level{whitePixel, 4};
     white_ = createTexture({1, 1, 1, TexFormat::RGBA8, TexKind::Tex2D}, &level, error);
     if (!white_) return false;
+    trace("white texture made");
     applyState(state_, true);
     glEnable(GL_SCISSOR_TEST);
+    trace("state applied");
     setFrameCap(60);
+    trace("vsync set");
     return true;
 }
 
@@ -356,8 +375,10 @@ TextureId VitaDevice::createTexture(const TextureDesc& desc, const TexLevel* lev
     VTexture t;
     t.w = desc.width, t.h = desc.height, t.mips = desc.mips, t.format = desc.format;
     glGenTextures(1, &t.name);
+    if (!white_) trace("texture generated");
     bindTexture(0, t.name);
     std::vector<uint8_t> rgba;
+    if (!white_) trace("texture bound");
     for (int level = 0; level < desc.mips; ++level) {
         const int w = std::max(1, desc.width >> level), h = std::max(1, desc.height >> level);
         const TexLevel& l = levels[level];
@@ -374,13 +395,18 @@ TextureId VitaDevice::createTexture(const TextureDesc& desc, const TexLevel* lev
             decodeToRgba8(desc.format, static_cast<const uint8_t*>(l.data), l.size, w, h, rgba);
             glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         }
+        if (!white_) trace("texture level uploaded");
         perf_.textureBytes += uint64_t(w) * uint64_t(h) * (desc.format == TexFormat::R8 ? 1u : 4u);
     }
     if (GLenum e = glGetError(); e != GL_NO_ERROR) {
-        error = "texture: vitaGL error " + std::to_string(e);
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "0x%04x", unsigned(e));
+        error = std::string("texture: vitaGL error ") + hex;
+        SDL_Log("render (vita): %dx%d format %d: %s", desc.width, desc.height, int(desc.format), error.c_str());
         glDeleteTextures(1, &t.name);
         return {};
     }
+    if (!white_) trace("texture sampler next");
     applySampler(t, SamplerState{});
     return {textures_.add(t)};
 }
@@ -494,6 +520,7 @@ GLuint compileStage(GLenum stage, const std::string& source, std::string& error)
 ProgramId VitaDevice::createProgram(const ProgramDesc& desc, std::string& error) {
     ++perf_.created;
     vita::ConvertedProgram cp;
+    trace("program", desc.name + ": converting");
     if (!vita::convertProgram(desc.vertex, desc.fragment, desc.defines, cp, error)) {
         error = desc.name + ": " + error;
         SDL_Log("render (vita): program %s", error.c_str());
@@ -503,6 +530,7 @@ ProgramId VitaDevice::createProgram(const ProgramDesc& desc, std::string& error)
     if (cp.usesVertexId) SDL_Log("render (vita): program %s uses gl_VertexID: no vertex ids are fed (not done yet)", desc.name.c_str());
     dumpShader(desc.name, "vs", cp.vertex);
     dumpShader(desc.name, "fs", cp.fragment);
+    trace("program", desc.name + ": compiling");
     GLuint v = compileStage(GL_VERTEX_SHADER, cp.vertex, error);
     if (!v) {
         error = desc.name + ": " + error;
@@ -523,6 +551,7 @@ ProgramId VitaDevice::createProgram(const ProgramDesc& desc, std::string& error)
     glAttachShader(p.name, f);
     for (const auto& [location, name] : cp.attributes) glBindAttribLocation(p.name, GLuint(location), name.c_str());
     glLinkProgram(p.name);
+    trace("program", desc.name + ": linked");
     glDeleteShader(v);
     glDeleteShader(f);
     GLint ok = 0;

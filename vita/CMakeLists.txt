@@ -94,12 +94,19 @@ target_link_libraries(gh3vita PRIVATE
   SceAppMgr_stub SceAppUtil_stub SceCommonDialog_stub SceIme_stub
   SceCtrl_stub SceTouch_stub SceMotion_stub SceHid_stub ScePower_stub
   SceAudio_stub SceAudioIn_stub
-  pthread z m stdc++)
+  # libpthread whole: libstdc++ takes threads as on only when its weak reference to pthread_cancel
+  # resolves, which a weak reference alone never pulls from the archive (std::thread and std::async
+  # then throw "Enable multithreading to use std::thread", hardware 2026-12-09).
+  -Wl,--whole-archive pthread -Wl,--no-whole-archive z m stdc++)
 
 # One-shot arguments from ux0:data/gh3vita/args.txt (src/vita_platform.cpp); the Vita has no argv.
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=main")
 # The data folder for gd04's base path (the disc image is found there) and pref path (settings, saves).
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=SDL_GetBasePath" "-Wl,--wrap=SDL_GetPrefPath")
+# newlib without C99 printf formats: %zu and friends rewritten (vita_platform.cpp).
+target_link_options(gh3vita PRIVATE "-Wl,--wrap=vsnprintf" "-Wl,--wrap=snprintf")
+# Bring-up aid: C++ exceptions logged as they are thrown (vita_platform.cpp).
+target_link_options(gh3vita PRIVATE "-Wl,--wrap=__cxa_throw")
 # The SDK's linker script reserves __sce_headroom bytes before the data segment (the sister
 # project's fix for "segment 1 overlaps" when the code ends just under a 64 KiB boundary).
 target_link_options(gh3vita PRIVATE "-Wl,--defsym=__sce_headroom=0x2000")
