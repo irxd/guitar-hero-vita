@@ -5,7 +5,8 @@
 //   - opens the disc (timed), loads the QB globals, the song list (89 songs) and the tuning;
 //   - loads every song chart (songs/<id>.pak.ps2 except *_gfx / *_sfx) and counts the notes the way
 //     tools/ps2/chart_compare.py does (expect 423,237);
-//   - decodes every QB file (.qb / .mqb / .sqb / .nqb) in every .pak.ps2 (expect 1,439, 0 bad, 0 unused bytes).
+//   - decodes every QB file (.qb / .mqb / .sqb / .nqb) in every .pak.ps2 (expect 1,439, 0 bad, 0 unused bytes);
+//   - every guitarist body pak links gd04's highway material to its highway image.
 // Exit 0 only when every check passes.
 #include <chrono>
 #include <cstdio>
@@ -17,6 +18,7 @@
 #include "data/pak.h"
 #include "data/qb.h"
 #include "data/qbkey.h"
+#include "data/scene.h"
 #include "game/chart.h"
 #include "game/song_db.h"
 #include "game/tuning.h"
@@ -172,6 +174,51 @@ int main(int argc, char** argv) {
                     paks, dummies, pakFail, qbFiles, sections, scripts, qbBad, static_cast<unsigned long long>(unusedTotal), msSince(t0));
         check(paks == 704 && dummies == 180 && pakFail == 0, "884 .pak.ps2 files: 704 paks load, 180 dummy stubs");
         check(qbFiles == 1439 && qbBad == 0 && unusedTotal == 0, "1,439 QB files, 0 bad, 0 unused bytes");
+
+        // Highway surfaces: every guitarist body's pak (musician_body desc_id Guitarist_<Name>_Outfit*,
+        // its `pak` path as gd04's band::pakPath writes it) gives gd04's highway material
+        // sys_<Name>_1_highway_sys_<Name>_1_highway, linked to an .img of that pak (data/pak.cpp).
+        {
+            size_t bodies = 0, linked = 0, absent = 0;
+            const qb::Value* arr = globals.find(qbkey::key("musician_body"));
+            if (arr && arr->arr)
+                for (const qb::Value& d : arr->arr->values) {
+                    if (!d.st) continue;
+                    const qb::Value* id = d.st->find(qbkey::key("desc_id"));
+                    const qb::Value* pak = d.st->find(qbkey::key("pak"));
+                    if (!id || !pak || (pak->type != qb::Type::String && pak->type != qb::Type::WString)) continue;
+                    const std::string desc = qbkey::name(id->key);
+                    const size_t o = desc.find("_Outfit");
+                    if (desc.rfind("Guitarist_", 0) != 0 || o == std::string::npos) continue;
+                    const std::string name = desc.substr(10, o - 10);
+                    const size_t slash = pak->str.find_last_of("\\/");
+                    const std::string path = "DATA/COMPRESSED/PAK/" + (slash == std::string::npos ? pak->str : pak->str.substr(slash + 1)) + ".xen";
+                    if (!disc->exists(path)) {  // a cut character (BoneMan_*): its pak is not on the PS2 disc
+                        ++absent;
+                        continue;
+                    }
+                    ++bodies;
+                    try {
+                        const Pak p = Pak::load(*disc, path);
+                        const uint32_t want = qbkey::key("sys_" + name + "_1_highway_sys_" + name + "_1_highway");
+                        bool ok = false;
+                        for (const PakEntry& e : p.entries()) {
+                            if (e.type != qbkey::key(".scn")) continue;
+                            auto [b, n] = p.data(e);
+                            for (const scene::Material& m : scene::parse(b, n, scene::Kind::Scn).materials)
+                                if (m.key == want && !m.textures.empty())
+                                    for (const PakEntry& i : p.entries())
+                                        if (i.type == qbkey::key(".img") && i.name == m.textures[0]) ok = true;
+                        }
+                        if (ok) ++linked;
+                        else std::printf("  highway: %s (%s): no linked material\n", desc.c_str(), path.c_str());
+                    } catch (const std::exception& e) {
+                        std::printf("  highway: %s (%s): %s\n", desc.c_str(), path.c_str(), e.what());
+                    }
+                }
+            std::printf("highway surfaces: %zu of %zu guitarist bodies (%zu more without a pak on the disc)\n", linked, bodies, absent);
+            check(bodies > 0 && linked == bodies, "every guitarist body pak links gd04's highway material");
+        }
 
         // A stream read from the disc's own files.
         uint8_t magic[4] = {0, 0, 0, 0};

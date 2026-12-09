@@ -65,7 +65,7 @@ P2 status (2026-12-09):
     setlist. 0 black frames.
   - Still without the game's textures; see "Open" below.
 - How gd04 is reused without editing it:
-  - Our files replace gd04's by path: data/disc, pak, qb, font, texture; game/chart; script/globals and
+  - Our files replace gd04's by path: data/disc, pak, qb, font, texture, scene; game/chart; script/globals and
     bytecode; audio/song_stream (`.h` and `.cpp`: the IMF through our MSVp reader, stems reordered to
     gd04's guitar, rhythm, song).
   - Shell-only modified copies go in `engine/shell/gd04/<path>` (tests/walk.cpp: the PS2 boot).
@@ -102,12 +102,22 @@ P2 status (2026-12-09):
       backwards over `.img.ps2`); per-flow-state paks found by `SetPakManCurrent` through the path
       translator; the PS2's loose 2D highway art (`images/highway`, 76 images) added to the global zone
       pak under the 360 keys gd04's highway uses (`kHighwayArt` in `data/pak.cpp`).
+    - Done: **the highway surface.**
+      - Each PS2 guitarist pak (82 of them) holds its guitarist's highway image (`highway_<x>_fm_01`;
+        Morello's is `tomm`, Satan's `devil`).
+      - gd04 finds the highway through the 360 skin material `sys_<profile>_1_highway_sys_<profile>_1_highway`.
+        The profile name is the pak's name.
+      - Pak adds that link as a small member of our own format (`data/ps2_materials.h`), and our copy
+        of `data/scene.cpp` reads it.
+      - The PS2's own models (`.skin` / `.mdl` / `.geom`) now parse as empty scenes until Phase P4.
+        Before, the parser's throw dropped all of the pak's textures.
+      - `formattest` checks all 76 guitarist bodies that have a pak on the disc. BoneMan_Axel, a cut
+        character, has none.
     - Seen in the quick-play walk (screenshots in the scratchpad only):
       - the main menu in the PS2 title font;
-      - the song with the PS2's gems, star gems, now-bar buttons, strings, fretbars and score.
+      - the song with the PS2's gems, star gems, now-bar buttons, strings, fretbars and score, on Axel's
+        highway.
     - Still to do:
-      - the highway surface: gd04 takes it from the guitarist's scene materials; the PS2 has
-        `images/highway/highway_<name>_fm_01`, which needs a PS2 `data/scene.cpp`, the start of P4;
       - menu backdrops (a movie on the 360; GD04_SKIP_MOVIES in these runs);
       - `.stex` dictionaries;
       - the button bar's wording and font (gd04's PC help bar).
@@ -292,3 +302,6 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-09: The PS2 textures reach the screen through gd04's unchanged texture cache and highway
   (`.img` keys from the header, the PS2 highway art under gd04's keys). Next: the highway surface (a
   PS2 `data/scene.cpp`), menu backdrops, SFX and menu music.
+- 2026-12-09: Highway surface done: the guitarist's PS2 highway image through gd04's material lookup
+  (`data/pak.cpp` + our `data/scene.cpp`); PS2 models parse empty until P4. formattest checks all 76
+  guitarist bodies. Next: menu backdrops, SFX and menu music.

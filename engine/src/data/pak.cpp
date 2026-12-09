@@ -3,17 +3,20 @@
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: PS2 paks (.pak.ps2 / .pab.ps2,
 // little-endian, optional 160-byte path after an entry); find() falls back to the entry's path.
 #include "data/pak.h"
+#include "data/ps2_materials.h"
 
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <list>
 #include <mutex>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 #include "data/disc.h"
 #include "data/qbkey.h"
@@ -206,6 +209,43 @@ Pak Pak::load(const Disc& disc, const std::string& pakPath) {
             ++added;
         }
         SDL_Log("pak: %s: %d PS2 highway images added under gd04's keys (%d missing)", pakPath.c_str(), added, missing);
+    }
+    // A guitarist's pak (pak/models/guitarists/<name>_<n>[_color<k>]) holds that guitarist's highway
+    // image (highway_<x>_fm_01, one per pak) [C: all 82 guitarist paks]. gd04 finds the highway through
+    // the 360 skin's material sys_<name>_1_highway_sys_<name>_1_highway, <name> being the musician
+    // profile's, which is the pak's name [C: PS2 musician_profiles]. The link is added as our own
+    // material member (data/ps2_materials.h), read by data/scene.cpp.
+    {
+        static constexpr uint32_t kImg = qbkey::key(".img");
+        static const std::vector<uint32_t> kHighwayImages = [] {
+            std::vector<uint32_t> v;
+            for (const char* n : {"axel", "casey", "devil", "fowlvis", "izzy", "johnny", "judy", "lars", "midori", "robot", "slash",
+                                  "tomm", "tutorial", "xavier"})
+                v.push_back(qbkey::key(std::string("highway_") + n + "_fm_01"));
+            return v;
+        }();
+        uint32_t highway = 0;
+        for (const PakEntry& e : p.entries_)
+            if (e.type == kImg && std::find(kHighwayImages.begin(), kHighwayImages.end(), e.name) != kHighwayImages.end()) highway = e.name;
+        if (highway) {
+            // The pak's file name without folders, ".pak.*", "_color<k>" and "_<n>".
+            std::string stem = lower.substr(lower.find_last_of("/\\") + 1);
+            stem = stem.substr(0, stem.find('.'));
+            if (size_t c = stem.find("_color"); c != std::string::npos) stem.resize(c);
+            if (size_t u = stem.find_last_of('_'); u != std::string::npos && u + 1 < stem.size() &&
+                                                     stem.find_first_not_of("0123456789", u + 1) == std::string::npos)
+                stem.resize(u);
+            const uint32_t material = qbkey::key("sys_" + stem + "_1_highway_sys_" + stem + "_1_highway");
+            PakEntry e;
+            e.type = qbkey::key(".scn");
+            e.offset = uint32_t(p.buf_.size());  // pos 0: dataOffset() = offset
+            e.size = 8 + 4 + 8;
+            const uint8_t* m = reinterpret_cast<const uint8_t*>(ps2mat::kMagic);
+            p.buf_.insert(p.buf_.end(), m, m + 8);
+            for (uint32_t w : {1u, material, highway})
+                for (int b = 0; b < 4; ++b) p.buf_.push_back(uint8_t(w >> (8 * b)));
+            p.entries_.push_back(e);
+        }
     }
     return p;
 }
