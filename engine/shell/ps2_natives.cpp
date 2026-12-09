@@ -11,12 +11,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "data/qbkey.h"
 #include "script/vm.h"
+#include "ui/front_end.h"
+#include "ui/ui_system.h"
 
 void gd04_addFlowNatives(qs::Vm& vm, FlowState& state);
 
@@ -317,4 +320,35 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
         return gd04Start ? gd04Start(v, run, p) : false;
     });
     SDL_Log("ps2: natives added (memory card, flow successor, PS2 loaders as stubs)");
+}
+
+// GetScreenElementPosition ... absolute: the element's corner on the screen (upstream docs/ui.md
+// section 2, as UiSystem::draw places it), which gd04 leaves out: it gives the parent-local pos.
+// The PS2's memory card warnings put their YES / NO box and highlights with it, and the audio
+// settings and multiplayer mode menus use it too [C: PS2 scripts].
+void addPs2UiNatives(qs::Vm& vm, FrontEnd& fe) {
+    qs::Native gd04Position = vm.native(K("GetScreenElementPosition"));
+    vm.addNative("GetScreenElementPosition", [gd04Position, &fe](qs::Vm& v, qs::ScriptRun& run, qb::Struct& p) {
+        const qb::Value* id = qs::Vm::param(p, K("id"));
+        const ui::Element* e = id && id->type == qb::Type::Key && qs::Vm::flag(p, K("absolute")) ? fe.ui().find(id->key) : nullptr;
+        if (!e) return gd04Position ? gd04Position(v, run, p) : false;
+        std::vector<const ui::Element*> path;
+        for (; e && e->parent; e = e->parent) path.push_back(e);
+        float cx = 0, cy = 0, sx = 1, sy = 1, rot = 0;  // the parent's corner, world scale and rotation (radians)
+        for (size_t i = path.size(); i-- > 0;) {
+            const ui::Element& c = *path[i];
+            const ui::Element& up = *c.parent;
+            const float ox = ((up.anchorX + 1) / 2 * up.w + c.x) * sx, oy = ((up.anchorY + 1) / 2 * up.h + c.y) * sy;
+            const float wx = cx + ox * std::cos(rot) - oy * std::sin(rot), wy = cy + ox * std::sin(rot) + oy * std::cos(rot);
+            sx *= c.sx, sy *= c.sy;
+            rot = (c.preserveOrientation ? 0 : rot) + c.rot * 3.14159265f / 180;
+            const float jx = (c.justX + 1) / 2 * c.w * sx, jy = (c.justY + 1) / 2 * c.h * sy;
+            cx = wx - (jx * std::cos(rot) - jy * std::sin(rot)), cy = wy - (jx * std::sin(rot) + jy * std::cos(rot));
+        }
+        qb::Value pos;
+        pos.type = qb::Type::Pair;
+        pos.f[0] = cx, pos.f[1] = cy;
+        setLocal(run, "ScreenElementPos", pos);
+        return true;
+    });
 }

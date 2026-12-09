@@ -558,3 +558,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   PS2's fonts lack (`"`, `;`, brackets, curly quotes: drawn as an A) take the nearest they have
   (`engine/src/data/font.cpp`). Checked on the PC (gamepads walk, screenshot). The walk `mouse` fails on
   a 360-only check (the main menu's leaderboards entry): to adapt or drop.
+- 2026-12-10 (later): "Save not found" from the user's Vita screenshot: the YES / NO box and its highlights were
+  off the left edge. gd04's `GetScreenElementPosition` ignored `absolute` (the element's place on the screen);
+  ours computes it (`engine/shell/ps2_natives.cpp`, `addPs2UiNatives`). The PS2's memory card warnings, audio
+  settings (unchanged on screen) and the multiplayer mode menu use it (the last not looked at yet). Checked on
+  the PC (options walk, screenshots). Known: the warning's text shows the PS2's `^` marks.

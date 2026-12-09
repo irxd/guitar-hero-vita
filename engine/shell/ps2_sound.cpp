@@ -29,6 +29,7 @@
 
 void gd04_addSoundNatives(qs::Vm& vm, Sfx& sfx, const Disc& disc);
 void gd04_addSongPreviewNatives(qs::Vm& vm, FrontEnd& fe, Mixer& mixer, const Disc& disc);
+void addPs2UiNatives(qs::Vm& vm, FrontEnd& fe);  // ps2_natives.cpp
 
 namespace {
 
@@ -216,6 +217,7 @@ void addSoundNatives(qs::Vm& vm, Sfx& sfx, const Disc& disc) {
 
 void addSongPreviewNatives(qs::Vm& vm, FrontEnd& fe, Mixer& mixer, const Disc& disc) {
     gd04_addSongPreviewNatives(vm, fe, mixer, disc);
+    addPs2UiNatives(vm, fe);  // here because this one is given the front end
     // gd04's StartPreloadedStream replaced ours (one key): ours again, with gd04's behind it.
     // The PS2's begin_song starts the preloaded streams (startpreloadpaused_song) and has no
     // PauseSound pause = 0 after it as the 360's has, so a stream gd04's preview started is also
