@@ -5,6 +5,7 @@
 #include "data/disc.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -75,13 +76,53 @@ void Disc::add(Entry e) {
         entries_[it->second] = std::move(e);  // a later source wins (a folder's loose file over its WAD member)
         return;
     }
+    const size_t slash = key.rfind('/');
+    std::string name = slash == std::string::npos ? key : key.substr(slash + 1);
+    auto [n, fresh] = byName_.emplace(std::move(name), entries_.size());
+    if (!fresh) n->second = SIZE_MAX;
     index_.emplace(std::move(key), entries_.size());
     entries_.push_back(std::move(e));
 }
 
-const Disc::Entry* Disc::find(const std::string& path) const {
-    auto it = index_.find(normalise(path));
+const Disc::Entry* Disc::findExact(const std::string& key) const {
+    auto it = index_.find(key);
     return it == index_.end() ? nullptr : &entries_[it->second];
+}
+
+// gd04 asks for the 360 layout ("DATA/COMPRESSED/ZONES/global.pak.xen"); the PS2 DATAP keeps the
+// same files as "zones/global/global.pak.ps2". The rules, tried in order:
+//   1. drop "data/compressed/" and turn ".xen" into ".ps2";
+//   2. a file in its own folder: "<dir>/<stem>.<ext>" -> "<dir>/<stem>/<stem>.<ext>";
+//   3. the file name alone, when exactly one file on the disc has it.
+// A 360 path with no PS2 file is logged once, so missing content shows up in the log.
+const Disc::Entry* Disc::translate(const std::string& key) const {
+    std::string p = key;
+    static const std::string kCompressed = "data/compressed/";
+    if (p.compare(0, kCompressed.size(), kCompressed) == 0) p.erase(0, kCompressed.size());
+    if (p.size() > 4 && p.compare(p.size() - 4, 4, ".xen") == 0) p.replace(p.size() - 4, 4, ".ps2");
+    if (const Entry* e = findExact(p)) return e;
+    const size_t slash = p.rfind('/');
+    const std::string dir = slash == std::string::npos ? std::string() : p.substr(0, slash + 1);
+    const std::string name = slash == std::string::npos ? p : p.substr(slash + 1);
+    const std::string stem = name.substr(0, name.find('.'));
+    if (const Entry* e = findExact(dir + stem + "/" + name)) return e;
+    auto n = byName_.find(name);
+    if (n != byName_.end() && n->second != SIZE_MAX) return &entries_[n->second];
+    return nullptr;
+}
+
+const Disc::Entry* Disc::find(const std::string& path, bool logMissing) const {
+    const std::string key = normalise(path);
+    if (const Entry* e = findExact(key)) return e;
+    if (key.size() < 4 || key.compare(key.size() - 4, 4, ".xen") != 0) return nullptr;
+    const Entry* e = translate(key);
+    if (!e && logMissing) {
+        static std::mutex logMutex;
+        static std::unordered_set<std::string> logged;
+        std::lock_guard<std::mutex> lock(logMutex);
+        if (logged.insert(key).second) std::fprintf(stderr, "disc: no PS2 file for %s\n", path.c_str());
+    }
+    return e;
 }
 
 void Disc::readBacking(uint32_t backing, uint64_t offset, void* dst, size_t size) const {
@@ -279,7 +320,7 @@ std::optional<uint64_t> Disc::size(const std::string& path) const {
     return e->size;
 }
 
-bool Disc::exists(const std::string& path) const { return find(path) != nullptr; }
+bool Disc::exists(const std::string& path) const { return find(path, false) != nullptr; }
 
 void Disc::readRange(const std::string& path, uint64_t offset, void* dst, size_t size) const {
     const Entry* e = find(path);

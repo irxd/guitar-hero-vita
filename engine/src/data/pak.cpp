@@ -104,12 +104,12 @@ Pak Pak::load(const Disc& disc, const std::string& pakPath) {
     } timer{pakPath};
     Bytes header = disc.read(pakPath);
     const size_t headerSize = header.size();
-    const std::string suffix = ".pak.ps2";
-    if (pakPath.size() > suffix.size()) {
-        std::string tail = pakPath.substr(pakPath.size() - suffix.size());
+    // The companion data file: "x.pak.ps2" -> "x.pab.ps2" (also for gd04's "x.pak.xen" names).
+    if (pakPath.size() > 8) {
+        std::string tail = pakPath.substr(pakPath.size() - 8);
         for (char& c : tail) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (tail == suffix) {
-            std::string pab = pakPath.substr(0, pakPath.size() - suffix.size()) + ".pab.ps2";
+        if (tail == ".pak.ps2" || tail == ".pak.xen") {
+            std::string pab = pakPath.substr(0, pakPath.size() - 8) + ".pab" + pakPath.substr(pakPath.size() - 4);
             if (disc.exists(pab)) {
                 Bytes data = disc.read(pab);
                 header.insert(header.end(), data.begin(), data.end());
@@ -152,6 +152,26 @@ Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
         pos += (en.flags & kFlagPath) ? 32 + kPathBytes : 32;
     }
     if (!p.ended_) throw std::runtime_error(p.name_ + ": no .last entry");
+    // PS2 fonts are ".fnc" members keyed only by pakName (docs/ps2-fonts.md). gd04's UI looks for
+    // ".fnt" members by fullName, so present them that way. The PS2 scripts fall back to text_a4
+    // (`missing_font`), and gd04 falls back to text_a1, which the PS2 disc lacks: text_a1 is
+    // added as a second name for text_a4.
+    static constexpr uint32_t kFnc = qbkey::key(".fnc"), kFnt = qbkey::key(".fnt");
+    static constexpr uint32_t kTextA4 = qbkey::key("text_a4"), kTextA1 = qbkey::key("text_a1");
+    bool hasA1 = false;
+    const PakEntry* a4 = nullptr;
+    for (PakEntry& e : p.entries_) {
+        if (e.type != kFnc) continue;
+        e.type = kFnt;
+        if (!e.fullName) e.fullName = e.pakName;
+        hasA1 |= e.fullName == kTextA1;
+        if (e.fullName == kTextA4) a4 = &e;
+    }
+    if (a4 && !hasA1) {
+        PakEntry alias = *a4;
+        alias.fullName = alias.pakName = kTextA1;
+        p.entries_.push_back(alias);
+    }
     return p;
 }
 

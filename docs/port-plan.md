@@ -55,6 +55,38 @@ equal to the 360's; audio decoded to WAV; tools in `tools/ps2/`.
   play → song → results). PS2-only natives to identify as they are called.
 - **Gate P2:** GH3's own menus and highway from the disc, on desktop.
 
+P2 status (2026-12-09):
+- **gh3shell** (`-DGH3_SHELL=ON`, `engine/README.md`): gd04's whole engine, 99 of its files compiled
+  unchanged, on our PS2 data layer. It boots GH3's PS2 scripts to the main menu: gd04's `--walktest boot`
+  passes (bootup_sequence → PS2 autosave notice → no save → save created → using guitar controller →
+  press any button → main_menu_fs, 16 s headless).
+- How gd04 is reused without editing it:
+  - Our files replace gd04's by path: data/disc, pak, qb, font, texture; game/chart; script/globals and
+    bytecode.
+  - Shell-only modified copies go in `engine/shell/gd04/<path>` (tests/walk.cpp: the PS2 boot).
+  - gd04's `natives_flow.cpp` is compiled with `addFlowNatives` renamed; `engine/shell/ps2_natives.cpp`
+    wraps it.
+  - gd04 sources that would include upstream's `data/disc.h` through the same-folder lookup (app.cpp,
+    main.cpp) are compiled from a verbatim copy in the build tree, so one `Disc` layout is used throughout.
+- PS2 findings:
+  - **QScript opcode 0x4C is `!=`** (the 360's wide string; the 360 writes 0x4D). All 6,341 PS2 scripts
+    tokenize so; before, 30 failed, `start_flow_manager` among them.
+  - gd04's 360 paths map to the PS2 layout in `Disc` (`DATA/COMPRESSED/` dropped, `.xen`→`.ps2`,
+    `<dir>/<x>.pak`→`<dir>/<x>/<x>.pak`, then a unique file name); misses are logged once.
+  - Fonts: 5 `.fnc` members in `zones/global` (`docs/ps2-fonts.md`). Pak presents them as gd04's `.fnt`;
+    `text_a1` (gd04's fallback, not on the PS2) is a second name for `text_a4`, the PS2's `missing_font`.
+  - The PS2 memory card flow (`memcard_using_new_save_system = 0`) runs on gd04's save file.
+  - Menu art is per flow state: `pak/flow_state/<state>/<state>.pak.ps2` (1,526 `.img`), loaded by
+    `SetPakManCurrentBlock`. gd04 has no such loading yet.
+- Open:
+  - textures (helper agent P2a);
+  - per-flow-state texture paks;
+  - gd04's texture cache reads PS2 scene/model members as 360 ones (errors logged);
+  - PS2 loader natives answered as stubs (`ps2_natives.cpp`);
+  - `UNHANDLED arithmetic on key and key` in setup_songtags and other setup scripts;
+  - SFX and music through gd04's FSB paths (the PS2 has SFX.WAD / IMF);
+  - quick play → song → results.
+
 **Phase P3: Vita bring-up.** Reuse GH Vita's `vita/` layer (vitaGL, SDL3, shader rewrite, MPEG-2 movie
 worker, input layouts, release tooling). **Gate P3:** Phase P2's result on hardware at 60 FPS.
 
@@ -217,3 +249,6 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   GH3 PS2 songs in GH Vita deferred, kept under "Later" above. Next: Phase P1.
 - 2026-12-09: **Phase P1 built and checked** (main session: build setup, app; helper agents: data layer,
   audio). Results under Phase P1 above. Next: the user's play-test, then Phase P2 (textures, menus).
+- 2026-12-09: **Phase P2 started.** P1's open items deferred to the Vita play-test (user). Fonts done
+  (helper agent P2b). gh3shell boots GH3's PS2 scripts to the main menu (gd04 boot walk passes); the
+  PS2 opcode 0x4C is `!=`. Texture decoder in progress (helper agent P2a). Status under Phase P2.

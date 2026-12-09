@@ -8,6 +8,11 @@ qbkey = _qbkey.qbkey
 
 KEY_LAST = qbkey('.last'); KEY_LAST2 = qbkey('last')
 
+# PS2 bytecode: opcode 0x4C (the 360's wide string) is "!=" with no operand. With that rule all
+# 6,341 PS2 scripts tokenize; 28 of its 48 uses sit where the 360 script has 0x4D (docs/ps2-survey.md).
+import qbscript as _qbscript  # noqa
+_qbscript.OPS[0x4C] = ('!=', None)
+
 
 class Entry:
     pass

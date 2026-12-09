@@ -62,7 +62,9 @@ private:
         std::FILE* f = nullptr;  // opened lazily (folder mode), kept open
         uint64_t lastUse = 0;
     };
-    const Entry* find(const std::string& path) const;
+    const Entry* find(const std::string& path, bool logMissing = true) const;
+    const Entry* findExact(const std::string& normalised) const;
+    const Entry* translate(const std::string& normalised) const;  // a gd04 (360) path -> the PS2 file
     void add(Entry e);
     bool openImage(std::string& error);
     bool openFolder(std::string& error);
@@ -72,6 +74,7 @@ private:
     std::string path_;
     std::vector<Entry> entries_;
     std::unordered_map<std::string, size_t> index_;  // normalised path -> entries_
+    std::unordered_map<std::string, size_t> byName_; // normalised file name -> entries_ (SIZE_MAX: not unique)
     mutable std::vector<Backing> backing_;
     mutable std::mutex mutex_;
     mutable uint64_t useClock_ = 0;

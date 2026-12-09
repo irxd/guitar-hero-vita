@@ -41,4 +41,23 @@ Start = pause.
 Our include folder comes before upstream's, so `data/disc.h` is ours while `data/qb.h`, `data/pak.h`,
 `game/chart.h`, `script/globals.h` are gd04's headers implemented by our `.cpp` files.
 
+## gh3shell: gd04's whole engine on the PS2 data (Phase P2)
+
+```bash
+cmake -S engine -B /root/build/gh3shell -G Ninja -DGH3_SHELL=ON && ninja -C /root/build/gh3shell
+SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy GD04_GRAPHICS_BACKEND=local GD04_GLES=1 GD04_SKIP_MOVIES=1 \
+  GD04_FLOWLOG=1 /root/build/gh3shell/gh3shell --walktest boot "<PS2 disc .iso>"
+```
+
+The target compiles gd04's own source list, which it reads from gd04's CMakeLists. Some files are swapped:
+
+- A file in `src/` with the same path as a gd04 file replaces it (`data/texture.cpp`, `script/bytecode.cpp`, ...).
+- `shell/gd04/<path>` holds modified copies only the shell uses (`tests/walk.cpp`: the PS2 boot).
+- `shell/ps2_natives.cpp` adds the PS2 scripts' natives (gd04's `addFlowNatives` is renamed and wrapped).
+- `shell/shell_stubs.cpp` provides an empty icon (gd04's icon is gd04's branding).
+- gd04 files that would see upstream's `data/disc.h` through the same-folder include lookup are compiled
+  from a verbatim copy in the build tree (CMake lists them).
+
+`gd-engine-core` and `rtmidi` come from `upstream/`, as in gd04's own build.
+
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine.
