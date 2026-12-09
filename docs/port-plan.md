@@ -132,12 +132,22 @@ P2 status (2026-12-09):
     - Still to do:
       - `.stex` dictionaries;
       - the button bar's wording and font (gd04's PC help bar).
-  - PS2 loader natives answered as stubs, listed in `ps2_natives.cpp` and logged.
-  - Unhandled natives:
-    - menu music: PreloadSoundStream, StopSoundStream, EnableMenuMusic, SetMenuMusicVolume,
-      GetRandomArrayElement;
-    - GetLanguage, ClearSceneGraph, HackSetReverbPlease, GetHeapSize, memdeleteheap.
-  - SFX (SFX.WAD VAGp) and setlist previews (ISF) through gd04's FSB paths.
+  - PS2 loader natives answered as stubs, listed in `ps2_natives.cpp` and logged (now also
+    ClearSceneGraph, HackSetReverbPlease, memdeleteheap; GetLanguage answers English, GetHeapSize 0).
+    The quick-play walk logs no unhandled call.
+  - Done: **sound** (`docs/ps2-sound.md`).
+    - Sound effects from `SOUNDS/SFX.WAD`: the PS2's table is a script (`init_sfx_wad_header`, 558
+      `AddSfxHeader` calls); a stereo sound's right channel is the next VAGp.
+    - Menu music (`STREAMS/OTHER/MENMUSIC/*.ISF`, `PreloadSoundStream`) and setlist previews
+      (`PreLoadChecksumStream`, the song's `.ISF`) stream as they play, on `Music_FrontEnd` /
+      `Music_Setlist`.
+    - Our `audio/sfx.{h,cpp}` replace gd04's; `shell/ps2_sound.cpp` wraps gd04's sound and
+      song-preview natives (entry points renamed in CMake) and adds the PS2 stream natives.
+    - Not yet: practice-speed streams, encore / venue-intro streams, `global_sfx_addresses_ps2`
+      (a second table whose data file is not found).
+  - Known: the boot walk often reports 1 black frame between the autosave warning and the
+    no-save screen (4 of 4 runs at 6f7db38, before the sound work; the quick-play walk, same
+    steps, reports 0). A fade's timing in the headless run; to look at with the Vita build.
   - Not PS2-specific: gd04 logs the same `UNHANDLED arithmetic` lines in setup_songtags and other setup
     scripts on the 360 disc; left as upstream.
 
@@ -320,3 +330,6 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   (`.sqb`, `LoadAsset ... desc =`) names its images, now read by `data/pak.cpp`. PS2 `.img` rows are
   bottom-up and are flipped on decode. Main menu and setlist show their PS2 art. Next: SFX and menu
   music, then the button bar.
+- 2026-12-09: Sound done: SFX.WAD effects (the PS2's AddSfxHeader table), menu music and setlist
+  previews streamed from their `.ISF` files; our `audio/sfx` replaces gd04's (`docs/ps2-sound.md`).
+  The last unhandled natives answered. Next: the button bar, `.stex`, a pass over the other menus.

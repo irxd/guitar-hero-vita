@@ -100,11 +100,23 @@ void addFlowNatives(qs::Vm& vm, FlowState& st) {
     });
 
     // PS2 loaders and setup whose work the port does elsewhere (fonts: data/font.cpp decompresses
-    // them; sound: the port's own audio; anims, node flags, lighting: P4). Answered yes, listed
-    // once in the log so they stay visible.
-    for (const char* n : {"AllocateDecompressedFontBuffers", "DecompressFonts", "AddSfxHeader", "LoadStreamHeader",
+    // them; sound: shell/ps2_sound.cpp; anims, node flags, lighting: P4). Answered yes, listed once
+    // in the log so they stay visible.
+    for (const char* n : {"AllocateDecompressedFontBuffers", "DecompressFonts", "LoadStreamHeader",
                           "ReloadSFX", "LoadAnim", "create_node_flags", "LightShow_UpdateLightingTweaks", "Randomize",
-                          "MoviePlayerAllowController2"})
+                          "MoviePlayerAllowController2", "ClearSceneGraph", "HackSetReverbPlease", "memdeleteheap"})
         vm.addNative(n, yes);
+    // GetLanguage -> language: the USA disc's English (create_loading_screen's default branch picks
+    // the English loading text) [C: PS2 scripts].
+    vm.addNative("GetLanguage", [](Vm&, ScriptRun& run, qb::Struct&) {
+        setLocal(run, "language", Vm::makeKey(K("LANGUAGE_ENGLISH")));
+        return true;
+    });
+    // GetHeapSize <heap> -> size: pre_movie_cleanup keeps the PS2 heaps' sizes to rebuild them
+    // after a movie; the port has no such heaps.
+    vm.addNative("GetHeapSize", [](Vm&, ScriptRun& run, qb::Struct&) {
+        setLocal(run, "size", Vm::makeInt(0));
+        return true;
+    });
     SDL_Log("ps2: natives added (memory card, flow successor, PS2 loaders as stubs)");
 }

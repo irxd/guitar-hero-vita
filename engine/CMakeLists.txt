@@ -108,10 +108,13 @@ if(GH3_SHELL)
   message(STATUS "gh3shell: ${n_shell} gd04 files unchanged; ours replace: ${SHELL_REPLACED}")
   message(STATUS "gh3shell: compiled from a copy (they would see an upstream header ours replace): ${SHELL_COPIED}")
 
-  add_executable(gh3shell ${SHELL_SOURCES} shell/shell_stubs.cpp shell/ps2_natives.cpp)
+  add_executable(gh3shell ${SHELL_SOURCES} shell/shell_stubs.cpp shell/ps2_natives.cpp shell/ps2_sound.cpp)
   # gd04's natives_flow.cpp, unchanged, defines gd04_addFlowNatives; shell/ps2_natives.cpp's
-  # addFlowNatives calls it and adds the PS2 scripts' natives.
+  # addFlowNatives calls it and adds the PS2 scripts' natives. The same for the sound natives and
+  # the song preview's (shell/ps2_sound.cpp).
   set_source_files_properties("${UPENGINE}/src/ui/natives_flow.cpp" PROPERTIES COMPILE_DEFINITIONS "addFlowNatives=gd04_addFlowNatives")
+  set_source_files_properties("${UPENGINE}/src/ui/natives_sound.cpp" PROPERTIES COMPILE_DEFINITIONS "addSoundNatives=gd04_addSoundNatives")
+  set_source_files_properties("${UPENGINE}/src/ui/song_preview.cpp" PROPERTIES COMPILE_DEFINITIONS "addSongPreviewNatives=gd04_addSongPreviewNatives")
   target_link_libraries(gh3shell PRIVATE gh3core)
   set(GDCORE_LAUNCHER_MODULE OFF)
   add_subdirectory("${UPENGINE}/../../gd-engine-core" "${CMAKE_CURRENT_BINARY_DIR}/gd-engine-core")
