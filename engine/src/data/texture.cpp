@@ -359,6 +359,23 @@ Transfer parseUploadPacket(const uint8_t* p, size_t avail, size_t& imageQwords, 
     return t;
 }
 
+// .img pictures are stored bottom row first (the engine's V runs up): the GH3 logo and its
+// "TM" decode upside down otherwise, and no header field or TRXPOS direction marks it
+// [C: logo_gh3_lor_256, menu_main_illustrations, boot screens]. gd04 wants the top row first.
+void flipRows(Texture& t) {
+    if (t.levels.empty() || t.width <= 0 || t.height <= 1) return;
+    Bytes& b = t.levels[0];
+    const size_t row = b.size() / size_t(t.height);
+    Bytes tmp(row);
+    for (int y = 0; y < t.height / 2; ++y) {
+        uint8_t* a = b.data() + size_t(y) * row;
+        uint8_t* z = b.data() + size_t(t.height - 1 - y) * row;
+        std::memcpy(tmp.data(), a, row);
+        std::memcpy(a, z, row);
+        std::memcpy(z, tmp.data(), row);
+    }
+}
+
 }  // namespace
 
 std::vector<gfx::TexLevel> Texture::texLevels() const {
@@ -431,6 +448,7 @@ Texture decodeImg(const uint8_t* data, size_t size) {
         if (entries) gs.upload(clut);
         gs.upload(pix);
         readTexture(out, gs, t, w, h, nullptr, 1);
+        flipRows(out);
         return out;
     }
     int rowW = pix.w;
@@ -457,6 +475,7 @@ Texture decodeImg(const uint8_t* data, size_t size) {
             std::memcpy(&out.levels[0][(size_t(y) * size_t(w) + size_t(x)) * 4], &c, 4);
         }
     out.width = w, out.height = h, out.mips = 1;
+    flipRows(out);
     return out;
 }
 

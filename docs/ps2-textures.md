@@ -60,6 +60,11 @@ Every `.img` uploads texels and CLUT **in their own format** at TEX0's addresses
 linear, row by row, with no swizzle (C: BITBLTBUF DPSM = TEX0 PSM in all 3,095). 4-bit texels: low
 nibble first. The decoder crops to the 0x48 size.
 
+**Rows are stored bottom row first** (C: the GH3 logo `logo_gh3_lor_256`, its "TM", the legal screens
+and `menu_main_illustrations` read upside down otherwise; TRXPOS's direction bits are 0 in every file
+and no header field marks it). The decoder flips them so the top row comes first, as gd04 expects.
+The menus' symmetric pieces (gems, frames, pills) hid this until the main menu's backdrop was drawn.
+
 Exception (C, 9 files: `gh2image`, `gh3image1p/2p`, `boot_legal*`): full-screen 640x480 / 640x448
 8-bit pictures whose TEX0 and TRXREG say 512x256 but whose data is the header's full size; they are
 read linearly at the header's size.
@@ -137,6 +142,13 @@ as CT16 13, T4/CT16 direct 1, CT16 1. 814 textures have mips (2-6 levels).
   qbkey(`"<name>"`) (e.g. `texture = pill_128`). qbkey is a CRC-32 with no final XOR, so the image key
   is the script key with the CRC continued over the eight bytes `.img.ps2`. No name table needed (C:
   `pill_128` 0x78E291E1 → 0x21984C93).
+- Pak `.img` members are also named by the pak's **loader script**: a `.sqb` member whose script runs
+  `LoadAsset {'images\menuscreens\main_menu\menu_main_bg.img' desc = GH3_Main_Menu_BG}` per image
+  (C: 573 of 884 paks have one). The menus ask for the `desc` name. 2,130 images are named so, 879 of
+  them with a name other than the file's (`GH3_Main_Menu_BG`, `main_menu_illustrations` for
+  `menu_main_illustrations`). `data/pak.cpp` gives such an entry its file's key as the full name and
+  the desc's as the short name; the texture cache registers both. The same scripts load the
+  guitarist and venue `.tex` / `.skin` / `.ske` (Phase P4).
 - `.tex` / `.stex`: `Texture::key` = record key (as gd04's 360 `.tex`).
 
 ## Open questions
@@ -146,3 +158,5 @@ as CT16 13, T4/CT16 direct 1, CT16 1. 814 textures have mips (2-6 levels).
 - Meaning of the group f32, the record flags at +0x0C / +0x3C, `.img` 0x08 / 0x40 / 0x44 / 0x50.
 - TEXA (16-bit alpha) and TEX1 / CLAMP settings used at draw time (filtering, LOD), not in the files.
 - Whether the 640-wide pictures are drawn in two strips by the game (their TEX0 is 512x256).
+- Whether dictionary (`.tex` / `.stex`) textures are bottom-up like `.img` (the models' UVs will
+  tell, Phase P4). They are decoded top row first for now.

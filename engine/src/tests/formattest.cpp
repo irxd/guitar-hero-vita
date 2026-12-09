@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
         // Every QB in every pak.
         t0 = std::chrono::steady_clock::now();
         const uint32_t qbTypes[] = {qbkey::key(".qb"), qbkey::key(".mqb"), qbkey::key(".sqb"), qbkey::key(".nqb")};
-        size_t paks = 0, dummies = 0, pakFail = 0, qbFiles = 0, qbBad = 0, sections = 0, scripts = 0;
+        size_t paks = 0, dummies = 0, pakFail = 0, qbFiles = 0, qbBad = 0, sections = 0, scripts = 0, imgRenamed = 0;
         uint64_t unusedTotal = 0;
         for (const std::string& f : files) {
             if (!endsWith(f, ".pak.ps2")) continue;
@@ -145,6 +145,7 @@ int main(int argc, char** argv) {
                 Pak pak = Pak::load(*disc, f);
                 ++paks;
                 for (const PakEntry& e : pak.entries()) {
+                    if (e.type == qbkey::key(".img") && e.name != e.fullName) ++imgRenamed;
                     bool isQb = false;
                     for (uint32_t t : qbTypes) isQb |= e.type == t;
                     if (!isQb) continue;
@@ -174,6 +175,23 @@ int main(int argc, char** argv) {
                     paks, dummies, pakFail, qbFiles, sections, scripts, qbBad, static_cast<unsigned long long>(unusedTotal), msSince(t0));
         check(paks == 704 && dummies == 180 && pakFail == 0, "884 .pak.ps2 files: 704 paks load, 180 dummy stubs");
         check(qbFiles == 1439 && qbBad == 0 && unusedTotal == 0, "1,439 QB files, 0 bad, 0 unused bytes");
+
+        // Images known by a second name: 879 named by their pak's loader script (LoadAsset desc,
+        // e.g. the main menu's backdrop) and 166 zone-pak entries carrying two keys of their own
+        // (end credits, global, soundcheck) [C: data].
+        std::printf("pak images with a second name: %zu\n", imgRenamed);
+        check(imgRenamed == 879 + 166, "1,045 pak images with a second name (879 from loader scripts)");
+        {
+            bool backdrop = false;
+            try {
+                const Pak menu = Pak::load(*disc, "pak/flow_state/main_menu_fs/main_menu_fs.pak.ps2");
+                for (const PakEntry& e : menu.entries())
+                    backdrop |= e.type == qbkey::key(".img") && e.fullName == qbkey::key("menu_main_bg") && e.name == qbkey::key("GH3_Main_Menu_BG");
+            } catch (const std::exception& ex) {
+                std::printf("  main_menu_fs: %s\n", ex.what());
+            }
+            check(backdrop, "main_menu_fs names menu_main_bg GH3_Main_Menu_BG (its loader script)");
+        }
 
         // Highway surfaces: every guitarist body's pak (musician_body desc_id Guitarist_<Name>_Outfit*,
         // its `pak` path as gd04's band::pakPath writes it) gives gd04's highway material
@@ -208,7 +226,7 @@ int main(int argc, char** argv) {
                             for (const scene::Material& m : scene::parse(b, n, scene::Kind::Scn).materials)
                                 if (m.key == want && !m.textures.empty())
                                     for (const PakEntry& i : p.entries())
-                                        if (i.type == qbkey::key(".img") && i.name == m.textures[0]) ok = true;
+                                        if (i.type == qbkey::key(".img") && (i.fullName == m.textures[0] || i.name == m.textures[0])) ok = true;
                         }
                         if (ok) ++linked;
                         else std::printf("  highway: %s (%s): no linked material\n", desc.c_str(), path.c_str());

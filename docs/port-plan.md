@@ -113,12 +113,23 @@ P2 status (2026-12-09):
         Before, the parser's throw dropped all of the pak's textures.
       - `formattest` checks all 76 guitarist bodies that have a pak on the disc. BoneMan_Axel, a cut
         character, has none.
+    - Done: **menu backdrops.** The PS2 has no menu movie: `create_main_menu_backdrop` draws sprites
+      (`GH3_Main_Menu_BG`, `main_menu_bg2`, `main_menu_illustrations`, five glowing eyes).
+      - Each pak's loader script (a `.sqb` member) names its images:
+        `LoadAsset {'images\...\menu_main_bg.img' desc = GH3_Main_Menu_BG}`. 573 paks have one; 879
+        of the 2,130 images named so differ from their file name. `data/pak.cpp` reads these and keeps
+        both names (`docs/ps2-textures.md`, "Keys for lookups"). This applies to every flow state's art.
+      - **PS2 `.img` rows are stored bottom row first.** The GH3 logo decoded upside down; symmetric
+        art had hidden it. `decodeImg` flips them. Dictionaries (`.tex` / `.stex`) left as they are
+        until the models' UVs say (P4).
+      - `formattest` checks the main menu's names and the count of second names (1,045: 879 from loader
+        scripts, 166 zone-pak entries with two keys of their own).
     - Seen in the quick-play walk (screenshots in the scratchpad only):
-      - the main menu in the PS2 title font;
+      - the main menu on its PS2 backdrop (illustrations, logo, eyes) in the PS2 title font;
+      - the setlist on its PS2 paper art;
       - the song with the PS2's gems, star gems, now-bar buttons, strings, fretbars and score, on Axel's
         highway.
     - Still to do:
-      - menu backdrops (a movie on the 360; GD04_SKIP_MOVIES in these runs);
       - `.stex` dictionaries;
       - the button bar's wording and font (gd04's PC help bar).
   - PS2 loader natives answered as stubs, listed in `ps2_natives.cpp` and logged.
@@ -305,3 +316,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-09: Highway surface done: the guitarist's PS2 highway image through gd04's material lookup
   (`data/pak.cpp` + our `data/scene.cpp`); PS2 models parse empty until P4. formattest checks all 76
   guitarist bodies. Next: menu backdrops, SFX and menu music.
+- 2026-12-09: Menu backdrops done. The PS2 menus draw sprites, not a movie; each pak's loader script
+  (`.sqb`, `LoadAsset ... desc =`) names its images, now read by `data/pak.cpp`. PS2 `.img` rows are
+  bottom-up and are flipped on decode. Main menu and setlist show their PS2 art. Next: SFX and menu
+  music, then the button bar.

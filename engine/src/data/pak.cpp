@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: PS2 paks (.pak.ps2 / .pab.ps2,
-// little-endian, optional 160-byte path after an entry); find() falls back to the entry's path.
+// little-endian, optional 160-byte path after an entry); find() falls back to the entry's path;
+// .img members named by the header and the pak's loader script (LoadAsset desc).
 #include "data/pak.h"
 #include "data/ps2_materials.h"
 
@@ -16,10 +17,13 @@
 #include <mutex>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "data/disc.h"
+#include "data/qb.h"
 #include "data/qbkey.h"
+#include "script/bytecode.h"
 
 // PS2 layout [C: tools/ps2/ps2lib.py, all 884 paks]: the 360's 32-byte entry
 // with its 8 fields little-endian. When flags & 0x20, a 160-byte NUL-padded
@@ -119,6 +123,42 @@ bool pathMatches(std::string_view path, uint32_t key) {
     for (size_t s = p.find('\\'); s != std::string::npos; s = p.find('\\', s + 1))
         if (qbkey::key(std::string_view(p).substr(s + 1)) == key) return true;
     return false;
+}
+
+// The images a pak's loader scripts (.sqb members) name: the image header's key,
+// qbkey("<file>.img.ps2"), to the `desc` key of `LoadAsset {'<dir>\<file>.img' desc = <name>}`.
+// The scripts' other lines (venue scripts, .tex / .skin / .ske loads) are not for 2D images.
+std::unordered_map<uint32_t, uint32_t> loaderDescs(const std::string& pakName, const Bytes& buf, const std::vector<PakEntry>& entries) {
+    static constexpr uint32_t kSqb = qbkey::key(".sqb"), kLoadAsset = qbkey::key("LoadAsset"), kDesc = qbkey::key("desc");
+    std::unordered_map<uint32_t, uint32_t> out;
+    for (const PakEntry& e : entries) {
+        if (e.type != kSqb) continue;
+        try {
+            const qb::File f = qb::decode(buf.data() + e.dataOffset(), e.size);
+            for (const qb::Section& s : f.sections) {
+                if (s.value.type != qb::Type::Script || !s.value.script) continue;
+                const std::vector<qs::Token> t = qs::tokenize(s.value.script->code.data(), s.value.script->code.size());
+                for (size_t i = 0; i + 1 < t.size(); ++i) {
+                    if (t[i].op != qs::kName || t[i].u != kLoadAsset || !t[i + 1].st) continue;
+                    const qb::Struct& args = *t[i + 1].st;
+                    const qb::Value* desc = args.find(kDesc);
+                    if (!desc || (desc->type != qb::Type::Key && desc->type != qb::Type::KeyPtr)) continue;
+                    for (const qb::Item& it : args.items) {
+                        if (it.name || it.value.type != qb::Type::String) continue;
+                        std::string_view path = it.value.str;
+                        const size_t slash = path.find_last_of("\\/");
+                        if (slash != std::string_view::npos) path.remove_prefix(slash + 1);
+                        if (path.size() > 4 && qbkey::key(path.substr(path.size() - 4)) == qbkey::key(".img"))
+                            out[qbkey::key(std::string(path) + ".ps2")] = desc->key;
+                        break;
+                    }
+                }
+            }
+        } catch (const std::exception& ex) {
+            SDL_Log("pak %s: loader script: %s", pakName.c_str(), ex.what());
+        }
+    }
+    return out;
 }
 
 }  // namespace
@@ -226,7 +266,7 @@ Pak Pak::load(const Disc& disc, const std::string& pakPath) {
         }();
         uint32_t highway = 0;
         for (const PakEntry& e : p.entries_)
-            if (e.type == kImg && std::find(kHighwayImages.begin(), kHighwayImages.end(), e.name) != kHighwayImages.end()) highway = e.name;
+            if (e.type == kImg && std::find(kHighwayImages.begin(), kHighwayImages.end(), e.fullName) != kHighwayImages.end()) highway = e.fullName;
         if (highway) {
             // The pak's file name without folders, ".pak.*", "_color<k>" and "_<n>".
             std::string stem = lower.substr(lower.find_last_of("/\\") + 1);
@@ -290,12 +330,18 @@ Pak Pak::fromBytes(Bytes buffer, size_t headerSize, std::string name) {
     // PS2 .img members have no names either; the image header's word at 0x04 is
     // qbkey("<name>.img.ps2") (docs/ps2-textures.md). gd04's texture cache keys an .img by its
     // fullName and short name, and the scripts ask for qbkey("<name>"): set both from the header.
+    // A pak's loader script names its images for the menus: a .sqb member holding
+    //   LoadAsset {'images\menuscreens\main_menu\menu_main_bg.img' desc = GH3_Main_Menu_BG}
+    // per image [C: 573 of 884 paks have one; 2,130 images are named so, 879 of them with a name
+    // other than the file's]. The full name is the file's, the short name the desc's.
+    const std::unordered_map<uint32_t, uint32_t> descs = loaderDescs(p.name_, p.buf_, p.entries_);
     static constexpr uint32_t kImg = qbkey::key(".img");
     for (PakEntry& e : p.entries_) {
         if (e.type != kImg || e.fullName || e.name || e.size < 8) continue;
         const uint32_t key = le32(p.buf_.data() + e.dataOffset() + 4);
-        e.fullName = key;
-        e.name = keyWithoutSuffix(key, ".img.ps2");
+        e.fullName = keyWithoutSuffix(key, ".img.ps2");
+        const auto d = descs.find(key);
+        e.name = d != descs.end() ? d->second : e.fullName;
     }
     static constexpr uint32_t kFnc = qbkey::key(".fnc"), kFnt = qbkey::key(".fnt");
     static constexpr uint32_t kTextA4 = qbkey::key("text_a4"), kTextA1 = qbkey::key("text_a1");
