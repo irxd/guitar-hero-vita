@@ -579,6 +579,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
     (57 ms, 5 late pictures, at the intro's crowd swell and applause; miss and crowd sounds the same). Now a
     worker thread (`engine/src/audio/sfx.cpp`); it keeps 8 MB of ADPCM instead of every sound as float.
   - New GD04_PERF line "vita: smoothness" every 5 s: late pictures and song clock steps. Hardware, *Slow Ride* on
-    autoplay with the log fix only: 0 late in steady play, the song clock within 0.4 ms. **To do: the sound
-    worker on hardware** (PC walks pass, 0 sounds lost; the Vita went offline). Memory log: GH3VITA_MEMLOG=1.
+    autoplay with the log fix only: 0 late in steady play, the song clock within 0.4 ms. With the sound
+    worker too (hardware, same song): the intro's 57 ms hitch is 24 ms, no more than 2 late pictures in 5 s; a
+    play with missed notes is still to be measured. Memory log: GH3VITA_MEMLOG=1.
   - Left: 20-100 ms at the pause menu and the song's start and end (scripts).
