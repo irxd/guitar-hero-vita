@@ -18,7 +18,44 @@
 #include "render/venue_view.h"
 #include "script/globals.h"
 
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace {
+
+// Four floats. The skinning is the Vita's largest cost, and GCC does not turn plain float code
+// into NEON instructions by itself (they are not IEEE exact).
+#if defined(__ARM_NEON)
+using F4 = float32x4_t;
+inline F4 load4(const float* p) { return vld1q_f32(p); }
+inline void store4(float* p, F4 a) { vst1q_f32(p, a); }
+inline F4 mul(F4 a, float s) { return vmulq_n_f32(a, s); }
+inline F4 mla(F4 acc, F4 a, float s) { return vmlaq_n_f32(acc, a, s); }
+inline F4 sum(F4 a, F4 b) { return vaddq_f32(a, b); }
+// Four colours (1.0 = 128) to bytes, clamped.
+inline void storeColour(uint8_t* p, F4 a) {
+    const uint16x4_t w = vqmovn_u32(vcvtq_u32_f32(vmulq_n_f32(a, 128.0f)));
+    const uint8x8_t b = vqmovn_u16(vcombine_u16(w, w));
+    vst1_lane_u32(reinterpret_cast<uint32_t*>(p), vreinterpret_u32_u8(b), 0);
+}
+#else
+struct F4 {
+    float v[4];
+};
+inline F4 load4(const float* p) { return {{p[0], p[1], p[2], p[3]}}; }
+inline void store4(float* p, F4 a) {
+    for (int i = 0; i < 4; ++i) p[i] = a.v[i];
+}
+inline F4 mul(F4 a, float s) { return {{a.v[0] * s, a.v[1] * s, a.v[2] * s, a.v[3] * s}}; }
+inline F4 mla(F4 acc, F4 a, float s) { return {{acc.v[0] + a.v[0] * s, acc.v[1] + a.v[1] * s, acc.v[2] + a.v[2] * s, acc.v[3] + a.v[3] * s}}; }
+inline F4 sum(F4 a, F4 b) { return {{a.v[0] + b.v[0], a.v[1] + b.v[1], a.v[2] + b.v[2], a.v[3] + b.v[3]}}; }
+inline void storeColour(uint8_t* p, F4 a) {
+    for (int i = 0; i < 4; ++i) p[i] = uint8_t(std::clamp(a.v[i] * 128.0f, 0.0f, 255.0f));
+}
+#endif
+
+constexpr float kReach = 2.5f;  // metres
 
 constexpr uint32_t K(const char* s) { return qbkey::key(s); }
 
@@ -92,8 +129,6 @@ gfx::ProgramDesc cutDesc() {
 }
 
 const qb::Struct* structAt(const qb::Value* v) { return v && v->type == qb::Type::Struct ? v->st.get() : nullptr; }
-
-uint8_t colour(float f) { return uint8_t(std::clamp(f * 128.0f, 0.0f, 255.0f)); }
 
 }  // namespace
 
@@ -368,49 +403,75 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
         if (in.member < 0 || size_t(in.member) >= members_.size() || !in.skin) continue;
         Member& m = members_[size_t(in.member)];
         if (m.src.empty()) continue;
+        const std::vector<bandanim::Mat34>& sk = *in.skin;
+        // The bones' matrices by columns, so a point is x * c0 + y * c1 + z * c2 + c3.
+        bones_.resize(sk.size() * 16);
+        for (size_t b = 0; b < sk.size(); ++b) {
+            const bandanim::Mat34 w = bandanim::mmul(in.root, sk[b]);
+            for (size_t c = 0; c < 4; ++c) {
+                for (size_t r = 0; r < 3; ++r) bones_[b * 16 + c * 4 + r] = w.m[r * 4 + c];
+                bones_[b * 16 + c * 4 + 3] = 0;
+            }
+        }
+        // Out of view: where each bone takes the model's middle (0, 1, 0) is beyond one side by more than kReach.
+        bool outside = false;
+        for (int p = 0; p < 4 && !outside && !sk.empty(); ++p) {
+            float plane[4], len = 0;
+            for (int c = 0; c < 4; ++c) {
+                plane[c] = vp.at(3, c) + (p & 1 ? -1.0f : 1.0f) * vp.at(p >> 1, c);
+                if (c < 3) len += plane[c] * plane[c];
+            }
+            const float limit = -kReach * std::sqrt(len);
+            outside = true;
+            for (size_t b = 0; b < sk.size() && outside; ++b) {
+                const float* f = &bones_[b * 16];
+                outside = plane[0] * (f[4] + f[12]) + plane[1] * (f[5] + f[13]) + plane[2] * (f[6] + f[14]) + plane[3] < limit;
+            }
+        }
+        if (outside) {
+            stale_ = true;  // not skinned: a pass that reuses the vertices must not
+            continue;
+        }
         if (!reuse) {
             Lit lit;
             lightsOf(in.lightGroups, v, lights, show, fwd.data(), lit);
-            const std::vector<bandanim::Mat34>& sk = *in.skin;
-            std::vector<bandanim::Mat34> world(sk.size());
-            for (size_t b = 0; b < sk.size(); ++b) world[b] = bandanim::mmul(in.root, sk[b]);
+            const float ambient[4] = {lit.ambient[0], lit.ambient[1], lit.ambient[2], 1};  // alpha 1.0
+            const F4 base = load4(ambient);
+            F4 lightColour[4];
+            for (int k = 0; k < lit.count; ++k) {
+                const float c[4] = {lit.l[k].color[0], lit.l[k].color[1], lit.l[k].color[2], 0};
+                lightColour[k] = load4(c);
+            }
             scratch_.resize(m.src.size() * (sizeof(Vtx) / sizeof(float)));
             Vtx* out = reinterpret_cast<Vtx*>(scratch_.data());
+            const size_t boneCount = sk.size();
             for (size_t i = 0; i < m.src.size(); ++i) {
                 const SrcVertex& s = m.src[i];
-                float mat[12];
-                const float* use = nullptr;
-                if (s.count == 1) {
-                    if (s.bones[0] < world.size()) use = world[s.bones[0]].m;
-                } else {
-                    for (float& f : mat) f = 0;
-                    for (int j = 0; j < s.count; ++j) {
-                        if (s.bones[j] >= world.size()) continue;
-                        const float w = s.weights[j];
-                        const float* b = world[s.bones[j]].m;
-                        for (int k = 0; k < 12; ++k) mat[k] += b[k] * w;
-                    }
-                    use = mat;
-                }
                 Vtx& o = out[i];
-                if (!use) {
+                if (!s.count || s.bones[0] >= boneCount || (s.count > 1 && s.bones[1] >= boneCount) || (s.count > 2 && s.bones[2] >= boneCount)) {
                     o = Vtx{};
                     continue;
                 }
-                float n[3];
-                for (int r = 0; r < 3; ++r) {
-                    const float* x = use + 4 * r;
-                    o.pos[r] = x[0] * s.pos[0] + x[1] * s.pos[1] + x[2] * s.pos[2] + x[3];
-                    n[r] = x[0] * s.nrm[0] + x[1] * s.nrm[1] + x[2] * s.nrm[2];
+                const float* b0 = &bones_[size_t(s.bones[0]) * 16];
+                F4 c[4] = {load4(b0), load4(b0 + 4), load4(b0 + 8), load4(b0 + 12)};
+                if (s.count > 1) {
+                    for (F4& f : c) f = mul(f, s.weights[0]);
+                    for (int j = 1; j < s.count; ++j) {
+                        const float* bj = &bones_[size_t(s.bones[j]) * 16];
+                        for (int k = 0; k < 4; ++k) c[k] = mla(c[k], load4(bj + 4 * k), s.weights[j]);
+                    }
                 }
-                float c[3] = {lit.ambient[0], lit.ambient[1], lit.ambient[2]};
+                store4(o.pos, sum(mla(mla(mul(c[0], s.pos[0]), c[1], s.pos[1]), c[2], s.pos[2]), c[3]));  // and uv[0], written below
+                float n[4];
+                store4(n, mla(mla(mul(c[0], s.nrm[0]), c[1], s.nrm[1]), c[2], s.nrm[2]));
+                F4 colour = base;
                 for (int k = 0; k < lit.count; ++k) {
                     const auto& l = lit.l[k];
                     const float ndl = n[0] * l.dir[0] + n[1] * l.dir[1] + n[2] * l.dir[2];
-                    if (ndl > 0) c[0] += l.color[0] * ndl, c[1] += l.color[1] * ndl, c[2] += l.color[2] * ndl;
+                    if (ndl > 0) colour = mla(colour, lightColour[k], ndl);
                 }
                 o.uv[0] = s.uv[0], o.uv[1] = s.uv[1];
-                o.rgba[0] = colour(c[0]), o.rgba[1] = colour(c[1]), o.rgba[2] = colour(c[2]), o.rgba[3] = 128;
+                storeColour(o.rgba, colour);
             }
             d.updateBuffer(m.vb, 0, out, m.src.size() * sizeof(Vtx));
         }

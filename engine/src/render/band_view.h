@@ -151,6 +151,6 @@ private:
     const void* tunedFrom_ = nullptr;
     float ambientBase_ = 20, ambientFactor_ = 0.5f, ambientWeight_ = 1.8f, lightWeight_[4] = {1.3f, 0.5f, 0.1f, 0.04f};
     std::vector<std::pair<uint32_t, float>> customWeights_;  // lightshow_customweights
-    std::vector<float> scratch_;
+    std::vector<float> scratch_, bones_;
     Stats stats_;
 };

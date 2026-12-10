@@ -626,3 +626,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   venues; the guards, caged dancer, dragon, knights, hammer, puppet and devil girls play their animations. The dancers are
   drawn side by side into one 512 x 256 texture, the cards in one draw. Hardware: not tried yet **[verify]**: which
   way up the dancers' texture is, and the cost of the second render target.
+- 2026-12-10 (later): **Faster characters** (not measured yet). No shadow maps (`GD04_NO_SHADOWS` set by
+  `shell_stubs.cpp`: two unused depth targets and their pass); the skinning and lighting in NEON intrinsics
+  (`band_view.cpp`; the plain C++ version of the same code gives pictures identical to before on the PC); a character
+  out of view is not skinned. The Vita's NEON path has not run yet **[verify]**. Skinning on other cores: only if this is
+  not enough. PC: a quick-play song in z_artdeco with everything on runs to its end.

@@ -5,8 +5,12 @@
 // this project doesn't use (CLAUDE.md rule 5); an empty icon makes platform/app_icon.cpp skip it.
 // Our own icon comes with the Vita LiveArea art.
 #include <cstddef>
+#include <cstdlib>
 
 extern const unsigned char kGd04IconPng[] = {0};
 extern const unsigned char kGd04IconSmallPng[] = {0};
 extern const std::size_t kGd04IconPngSize = 0;
 extern const std::size_t kGd04IconSmallPngSize = 0;
+
+// The PS2's characters cast no dynamic shadow here: no shadow maps (they cost memory and a pass).
+static const int gNoShadows = setenv("GD04_NO_SHADOWS", "1", 0);
