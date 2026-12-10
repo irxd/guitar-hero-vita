@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-10: disallow_tolerance_strums is for
-// strum bars only, so the second button of a pad's chord is not a miss.
+// strum bars only, so the second button of a pad's chord is not a miss; a pad's press of a note's button
+// before the higher one of the note before it is let go counts when it is (lateNote_).
 #include "game/player.h"
+
+#include <SDL3/SDL_log.h>
 
 #include <algorithm>
 #include <cmath>
@@ -120,6 +123,8 @@ void Player::activateStarPower(double now) {
 
 void Player::miss(size_t i, double now) {
     const TrackNote& n = t_.notes[i];
+    SDL_Log("judge: note %d missed (%.2f s, frets %02x, %d ms long): held %02x, %s", int(i), n.time / 1000.0, n.frets, int(n.length), wasFrets_,
+            lateNote_ == int(i) ? "its button pressed under a higher one" : frameStrum_ ? "a strum or press" : "nothing pressed");
     ++st_.totalNotes;
     if (rules_.coop && partner_) ++partner_->st_.totalNotes;  // co-op: both count [C 0x8210C800]
     ++st_.misses;
@@ -323,6 +328,8 @@ void Player::frame(double now, double dt, const FrameInput& raw) {
         pendingMs_ = -1;
     }
     // 2. The fret history.
+    const uint8_t wasFrets = wasFrets_;
+    wasFrets_ = in.frets;
     histPos_ = (histPos_ + 1) % histMask_.size();
     histMask_[histPos_] = in.frets;
     histTime_[histPos_] = now;
@@ -352,6 +359,22 @@ void Player::frame(double now, double dt, const FrameInput& raw) {
         // Strum, then form the chord within strum_before_forming [C 0x82120090].
         shapesSince(now - tu_.strumBeforeForming * 1000.0 - 1e-6, shapes);
         strumActive = true;
+    }
+    // A pad (gh3-vita's; the original's reading of a button let go is not known): a press of the current
+    // note's button with a higher one still down, the hold before it. The note is hit when that one is let
+    // go, if the note is still in its window then; only strum_before_forming (34 ms) was too short for a
+    // thumb going from a hold straight into the next. No new hit without a press, and never an overstrum.
+    if (in.strum) {
+        lateNote_ = -1;
+        if (in.fretStrum && cur_ < n && !notes[cur_].chord() && (in.frets & notes[cur_].frets) && !(wasFrets & notes[cur_].frets) &&
+            double(notes[cur_].time) <= base + E)
+            lateNote_ = int(cur_), lateFret_ = notes[cur_].frets;
+    } else if (lateNote_ >= 0) {
+        if (size_t(lateNote_) != cur_ || !(in.frets & lateFret_)) lateNote_ = -1;
+        else if (highest(in.frets) == lateFret_) {
+            SDL_Log("judge: note %d (%.2f s): its button was down before the last hold's was up", lateNote_, notes[cur_].time / 1000.0);
+            shapes.push_back(in.frets), strumActive = true, lateNote_ = -1;
+        }
     }
     if (tapTimerMs_ >= 0)
         shapes.erase(std::remove_if(shapes.begin(), shapes.end(), [&](uint8_t s) { return (s & tappedMask_) != 0; }), shapes.end());

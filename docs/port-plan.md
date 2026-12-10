@@ -648,5 +648,28 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   vertex program. PC: `--chartest`'s 65 pictures identical. Hardware (as above): z_video 51.9 -> 57.7 fps, z_budokan
   51.6 -> 58.1, z_hell 51.5 -> 57.4; z_video's band draws 2.4 -> 0.3 ms; no crash, the band right in screenshots.
   - Left: the lowest 5 s are 46-53 fps. The largest parts now: the venue's meshes (2.7-7.8 ms), then the crowd (2.2-2.4),
-    the upload (0.6-1.0), the highway and HUD (1.7-2.1). Then GH Vita's GL thread. Not yet run: the other five
-    venues, a long session (a new buffer a character and frame: vitaGL's memory).
+    the upload (0.6-1.0), the highway and HUD (1.7-2.1).
+- 2026-12-10 (later): **GL thread** (`vita/src/threaded_device.cpp`): gd04's `RenderDevice` calls of a frame recorded and
+  replayed on core 2, handed over once a frame (GH Vita's proxies every GL function instead; here all GL is behind the
+  one interface). What makes, destroys or reads something waits for the thread and runs on the game's.
+  `GH3VITA_GL_THREAD=0` (args.txt) turns it off. The game runs up to a frame ahead of the screen, so a picture can be a
+  frame later than before: **[verify]** the timing's feel by the user. Hardware, one run each, in the song (off -> on):
+  z_video 58.6 -> 58.6 fps, z_budokan 58.4 -> 59.7, z_hell 55.3 -> 57.0, z_wikker 58.9 -> 59.7. A small gain: in
+  z_video's slow moments the time moves from "crowd" (where the target changes) to the GL thread, so the GPU is
+  probably the limit there **[verify]**.
+  - All eight venues run with it, no crash. Screenshots of artdeco, dive, party, prison, wikker and memory (vitaGL's RAM
+    66-69 MB free, steady; VRAM 11-18 MB free in a song) are fine. Not run: a long session; the sound by ear.
+  - Fixed: the rule for streamed vertex buffers (237b92a) could take the venue's moving meshes' buffer once it grew to
+    exactly a frame's size, and those draw from offsets past 64 KB (z_wikker, drawn wrong). Now only a buffer replaced
+    whole at the size it was made with, and never drawn from an offset.
+- 2026-12-10 (later): User's check of the GL thread (*Before I Forget*, Medium): timing feels fine, no crackle. Two
+  reports, both worked on:
+  - **Main menu at 2-4 fps after the start**: gd04 makes the band scene behind its Enhanced / Gamepads pages while the
+    first menus run (6-7 s). Left out on the Vita (`vita/gd04/app.cpp`, a copy with one default changed): those pages
+    are black behind. Hardware: main menu 2.1 -> 53.9 fps.
+  - **A green hold often missed**: the song has ~25 yellow holds that run straight into a green one. The judge goes by the
+    highest fret held, so green pressed on time was lost when yellow was let go more than ~35-50 ms later
+    (`strum_before_forming`). On a pad, that press now counts when the higher button is let go within the note's window
+    (100 ms late); guitars unchanged (`engine/src/game/player.*`; `engine/src/tests/judgetest.cpp`, 0 failures). A
+    deviation from gd04: what the original does when a pad's button is let go is not known **[verify]**. Every missed
+    note is logged ("judge:"). **[verify]** by the user that this was the cause.
