@@ -1,0 +1,193 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+ // Modified by irxd on 2026-11-10: PS Vita Enhanced Settings profile (profileValues).
+ // Modified by irxd on 2026-11-10: PS Vita: no Enhanced Settings backdrop venue (loadBackdrop).
+ // Modified by irxd on 2026-11-10: PS Vita: free the old venue before loading the next (startSong).
+@@ -1217,10 +1218,24 @@
+                 // the video memory and the models went missing. Free it first.
+                 venue_.reset();
+ #endif
++#if defined(__vita__)
++                // PS Vita: a Clone Hero song has no anim_tempo: the disc's songs
++                // over about 140 beats a minute have the fast one (clips made
++                // for it), so it goes by the chart's average.
++                const bool chSong = info.id.rfind("ch_", 0) == 0;
++                int animTempo = info.animTempo;
++                if (chSong && song_->endMs > 0)
++                    animTempo = song_->tempo.msToTick(song_->endMs) / 480.0 / (song_->endMs / 60000.0) >= 140 ? 2 : 1;
++#else
++                const int animTempo = info.animTempo;
++#endif
+                 venue_ = std::make_unique<VenueRenderer>(
+                     renderer_, *data_, info.venue,
+-                    VenueRenderer::Band{info.character, guitar1, info.animTempo, character2, guitar2, info.band, finalSong});
++                    VenueRenderer::Band{info.character, guitar1, animTempo, character2, guitar2, info.band, finalSong});
+                 venue_->setSong(*song_, song_->charts[size_t(difficulty_)]);
++#if defined(__vita__)
++                venue_->vitaSteadyTempo(chSong);
++#endif
+                 venue_->setStrongerBokeh(enhancedLevel("bokeh") >= 3);
+                 venue_->setShakyCamera(!enhancedOn("no_shaky_cam"));
+                 applyVenueLights(*venue_);
+diff --git a/gd-game-01/engine/src/render/venue_renderer.cpp b/gd-game-01/engine/src/render/venue_renderer.cpp
+--- a/gd-game-01/engine/src/render/venue_renderer.cpp
++++ b/gd-game-01/engine/src/render/venue_renderer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+ // Modified by irxd on 2026-11-10: PS Vita: frame phase timing marks for ghvita.log (update).
+ // Modified by irxd on 2026-11-11: PS Vita: crowd shown by the Crowd setting; impostors refreshed half per frame.
+ // Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+@@ -240,6 +241,23 @@
+     if (guitarist2_) guitarist2_->play(p2Won ? Character::kGuitarWin : Character::kGuitarLose, p2Won ? Character::kAnimFirst : Character::kAnimReset);
+ }
+ 
++#if defined(__vita__)
++// The beat characters animate to (vitaSteadyTempo): the song's beat run at
++// 1, 1/2 or 1/4 of its speed. It never jumps, so nor do their poses.
++float VenueRenderer::vitaStepAnimBeat(float beat, float ms) {
++    if (!vitaAnimStarted_) {
++        vitaAnimStarted_ = true;
++        vitaAnimBeat_ = beat;
++    } else if (const float dBeat = beat - vitaRawBeat_, dMs = ms - vitaRawMs_; dBeat > 0 && dMs > 0) {
++        const float bpm = dBeat * 60000.0f / dMs * (vitaAnimScale_ < 1 ? 1.05f : 1.0f);  // not back and forth at the limit
++        vitaAnimScale_ = bpm > 400 ? 0.25f : bpm > 200 ? 0.5f : 1.0f;
++        vitaAnimBeat_ += dBeat * vitaAnimScale_;
++    }
++    vitaRawBeat_ = beat, vitaRawMs_ = ms;
++    return vitaAnimBeat_;
++}
++#endif
++
+ void VenueRenderer::update(const VenueFrame& f) {
+     ms_ = f.ms, ticks_ = f.ticks;
+     if (!started_) {
+@@ -254,6 +272,14 @@
+     const float beat = f.ticks / 480.0f;
+     // set_frame_scale (guitarist.dta gtr_*_tempo, theband.dta <part>_*_tempo).
+     for (const std::string& e : f.events) tempoEvent(e);
++#if defined(__vita__)
++    if (vitaSteady_) {
++        const float animBeat = vitaStepAnimBeat(beat, f.ms);
++        for (Character* g : {guitarist_.get(), guitarist2_.get()})
++            if (g) g->vitaSetAnimBeat(animBeat);
++        for (Member& m : band_) m.character->vitaSetAnimBeat(animBeat);
++    }
++#endif
+     if (guitarist_ && guitarState_ == 4) {
+         // GuitarCharacter_v10 runs every frame, game over included: bone_fret keeps
+         // following the neck (else the fret hand stays pinned where the song ended).
+@@ -394,7 +420,12 @@
+     if (crowd_ && vitaCrowd) {
+         for (const std::string& e : f.events) crowd_->tempoEvent(e);
+         std::string shot = camera_ ? camera_->shotName() : "";
+-        crowd_->update(f.ticks / 480.0f, f.ms, f.excitement, shot != lastShot_ || !camera_, camera_ ? camera_->crowdRegion() : -1,
++#if defined(__vita__)
++        crowd_->update(vitaSteady_ ? vitaAnimBeat_ : f.ticks / 480.0f, f.ms,
++#else
++        crowd_->update(f.ticks / 480.0f, f.ms,
++#endif
++                       f.excitement, shot != lastShot_ || !camera_, camera_ ? camera_->crowdRegion() : -1,
+                        camera_ ? camera_->transform() : Xfm{}, camera_ ? camera_->projX() : 1.0f);
+         lastShot_ = shot;
+     }
+diff --git a/gd-game-01/engine/src/render/venue_renderer.h b/gd-game-01/engine/src/render/venue_renderer.h
+--- a/gd-game-01/engine/src/render/venue_renderer.h
++++ b/gd-game-01/engine/src/render/venue_renderer.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+ // Modified by irxd on 2026-12-08: PS Vita: Performance Mode 60 FPS Light (no stage light effects), the Vita default.
+ #pragma once
+ 
+@@ -90,6 +91,14 @@
+     // The current shot's depth-of-field plane as a window depth, 0 when off.
+     float dofDepth() const;
+     // Enhanced Settings "Stronger Bokeh": focus nearer the subject, wider blur.
++#if defined(__vita__)
++    // Clone Hero songs. Characters move by the song's beat, and the disc's
++    // songs over 200 beats a minute carry events (gtr_half_tempo, ...) that
++    // halve their speed; charts have none, and some jump to twice the tempo
++    // for a moment. On: they move at half the beat above 200 a minute, at a
++    // quarter above 400.
++    void vitaSteadyTempo(bool on) { vitaSteady_ = on; }
++#endif
+     void setStrongerBokeh(bool on) {
+         strongerBokeh_ = on;
+         if (camera_) camera_->setFocusScale(on ? 1.3f : 2.0f);
+@@ -201,6 +210,11 @@
+     std::vector<Xfm> walkSpots();
+     const GameData* data_ = nullptr;
+     int guitarState_ = 0;  // GuitarCharacter +0x108: 0 idle, 1 playing, 2 wail, 3 solo
++#if defined(__vita__)
++    bool vitaSteady_ = false, vitaAnimStarted_ = false;
++    float vitaAnimBeat_ = 0, vitaRawBeat_ = 0, vitaRawMs_ = 0, vitaAnimScale_ = 1;
++    float vitaStepAnimBeat(float beat, float ms);
++#endif
+     float guitarScale_ = 1;  // guitarist.dta gtr_half_tempo / gtr_double_tempo / gtr_normal_tempo
+     std::string venue_;
+     // set_frame_scale for <part>_half_tempo / _double_tempo / _normal_tempo.
+diff --git a/gd-game-01/engine/src/scene/character.cpp b/gd-game-01/engine/src/scene/character.cpp
+--- a/gd-game-01/engine/src/scene/character.cpp
++++ b/gd-game-01/engine/src/scene/character.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+ // Modified by irxd on 2026-11-11: PS Vita: index-based skeleton for blending, world update and servos (no per-frame string maps).
+ // Modified by irxd on 2026-11-11: PS Vita: a character's consecutive skinned pieces drawn as merged meshes with a bone palette.
+ // Modified by irxd on 2026-11-12: PS Vita: each animation value's bone slot cached per clip (vitaBlendChain).
+@@ -869,6 +870,13 @@
+     float beat = (realign_ ? measureBeat : rawBeat) * frameScale;
+     float dBeat = polled_ ? std::max(0.0f, rawBeat - rawBeat_) * frameScale : 0;
+     float dSec = polled_ ? std::max(0.0f, (ms - ms_) * 0.001f) : 0;
++#if defined(__vita__)
++    if (vitaAnimOn_) {
++        beat = vitaAnimBeat_ * frameScale;
++        dBeat = polled_ ? std::max(0.0f, vitaAnimBeat_ - vitaAnimLast_) * frameScale : 0;
++        vitaAnimLast_ = vitaAnimBeat_;
++    }
++#endif
+     if (face_) pollFace(dSec, ms);
+     polled_ = true;
+     beat_ = beat, ms_ = ms, rawBeat_ = rawBeat, dBeat_ = dBeat;
+diff --git a/gd-game-01/engine/src/scene/character.h b/gd-game-01/engine/src/scene/character.h
+--- a/gd-game-01/engine/src/scene/character.h
++++ b/gd-game-01/engine/src/scene/character.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+ // Modified by irxd on 2026-11-11: PS Vita: index-based skeleton for blending, world update and servos (no per-frame string maps).
+ // Modified by irxd on 2026-12-08: PS Vita: the arm IK's subtree updates walk the index skeleton (no per-bone string maps).
+ #pragma once
+@@ -130,6 +131,11 @@
+     // phase-locks to the beat within the measure (MeasureMap: beat + tick / 480)
+     // instead of the song beat; frames still advance by the song beat's delta.
+     void poll(float beat, float ms, float frameScale, float measureBeat);
++#if defined(__vita__)
++    // The beat the next polls animate to in place of the song's (VenueRenderer::
++    // vitaSteadyTempo); event times stay in the song's beats.
++    void vitaSetAnimBeat(float beat) { vitaAnimBeat_ = beat, vitaAnimOn_ = true; }
++#endif
+     bool realigns() const { return realign_; }
+     // main.drv (realign 1) (band_chars.dta: drummer, keyboard; AnimDriver_v0 @0x17ff18).
+     void setRealign(bool on) { realign_ = on; }
+@@ -302,6 +308,10 @@
+     } ik_[2];
+     uint64_t clock_ = 0;
+     float beat_ = 0, ms_ = 0, rawBeat_ = 0, dBeat_ = 0;
++#if defined(__vita__)
++    float vitaAnimBeat_ = 0, vitaAnimLast_ = 0;
++    bool vitaAnimOn_ = false;
++#endif
+     bool realign_ = false;
+     bool strict_ = false;  // applyClipRules ran: only enabled clips, no fallback
+     std::string model_;

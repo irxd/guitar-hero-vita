@@ -1,0 +1,226 @@
+diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
+--- a/gd-game-01/engine/src/ui/ui_system.cpp
++++ b/gd-game-01/engine/src/ui/ui_system.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad), not frets.
+ // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
+ // Modified by irxd on 2026-11-20: PS Vita: components a script disabled are enabled again when their screen is entered (store greyed out after an Easy career).
+ // Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
+@@ -486,7 +487,88 @@
+     // The port's main-menu help item GAMEPADS (yellow): the disc has only the
+     // green and red help icons, so hb_fret3 / hb_fret4 are the green one
+     // recoloured (MODS, orange, removed: GD01-312).
++#if defined(__vita__)
++    // PS Vita: the help bar shows the buttons that work the menus whatever the
++    // Button Layout (Input: Cross selects, Circle goes back, Triangle is the
++    // yellow fret's shortcut), painted here in place of the disc's fret icons.
++    // 64 x 64, each pixel 4 x 4 samples; (u, v) in -1..1, v down.
++    static Image vitaButtonImage(char which) {
++        constexpr int kSize = 64, kSub = 4;
++        Image img;
++        img.width = img.height = kSize;
++        img.rgba.resize(size_t(kSize) * kSize * 4);
++        auto seg = [](float x, float y, float x0, float y0, float x1, float y1) {  // distance to a line
++            const float dx = x1 - x0, dy = y1 - y0;
++            const float t = std::clamp(((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
++            return std::hypot(x - x0 - dx * t, y - y0 - dy * t);
++        };
++        using Rgba = std::array<float, 4>;
++        auto at = [&](float u, float v) -> Rgba {
++            constexpr Rgba kNone{0, 0, 0, 0}, kFace{0.10f, 0.10f, 0.11f, 1}, kRim{0.42f, 0.42f, 0.45f, 1};
++            if (which == 'D') {  // the D-pad, its up and down arms marked
++                const float au = std::fabs(u), av = std::fabs(v);
++                if (!((au < 0.36f && av < 0.95f) || (av < 0.36f && au < 0.95f))) return kNone;
++                if (av > 0.44f && av < 0.80f && au < (0.80f - av) * 0.72f) return {0.95f, 0.95f, 0.95f, 1};
++                const bool inner = (au < 0.28f && av < 0.87f) || (av < 0.28f && au < 0.87f);
++                return inner ? kFace : kRim;
++            }
++            const float r = std::hypot(u, v);
++            if (r > 0.95f) return kNone;
++            const float w = 0.085f;
++            bool ink = false;
++            Rgba colour{};
++            if (which == 'X') {
++                colour = {0.55f, 0.68f, 0.96f, 1};
++                ink = std::min(seg(u, v, -0.40f, -0.40f, 0.40f, 0.40f), seg(u, v, -0.40f, 0.40f, 0.40f, -0.40f)) < w;
++            } else if (which == 'O') {
++                colour = {0.97f, 0.42f, 0.42f, 1};
++                ink = std::fabs(r - 0.46f) < w;
++            } else {  // 'T'riangle
++                colour = {0.30f, 0.84f, 0.66f, 1};
++                ink = std::min({seg(u, v, 0, -0.54f, 0.50f, 0.32f), seg(u, v, 0.50f, 0.32f, -0.50f, 0.32f),
++                                seg(u, v, -0.50f, 0.32f, 0, -0.54f)}) < w;
++            }
++            return ink ? colour : r > 0.86f ? kRim : kFace;
++        };
++        for (int y = 0; y < kSize; ++y)
++            for (int x = 0; x < kSize; ++x) {
++                Rgba sum{};
++                for (int s = 0; s < kSub * kSub; ++s) {
++                    const float u = (float(x) + (float(s % kSub) + 0.5f) / kSub) / kSize * 2 - 1;
++                    const float v = (float(y) + (float(s / kSub) + 0.5f) / kSub) / kSize * 2 - 1;
++                    const Rgba c = at(u, v);
++                    for (size_t k = 0; k < 3; ++k) sum[k] += c[k] * c[3];
++                    sum[3] += c[3];
++                }
++                uint8_t* px = &img.rgba[(size_t(y) * kSize + size_t(x)) * 4];
++                for (size_t k = 0; k < 3; ++k) px[k] = sum[3] > 0 ? uint8_t(std::lround(sum[k] / sum[3] * 255)) : 26;
++                px[3] = uint8_t(std::lround(sum[3] / (kSub * kSub) * 255));
++            }
++        return img;
++    }
++    void addVitaIcons() {
++        Scene& sc = scene_->scene();
++        for (const auto& [name, which] : {std::pair{"hb_fret1.tex", 'X'}, {"hb_fret2.tex", 'O'}, {"hb_strum.tex", 'D'}})
++            if (SceneObject* t = sc.find(name); t && t->tex) t->tex->image = vitaButtonImage(which);
++            else SDL_Log("ui: help bar: no %s for the Vita's button", name);
++        const SceneObject* mat = sc.find("hb_fret1.mat");
++        if (!mat || !mat->mat) return;
++        SceneObject t;
++        t.type = "Tex", t.name = "hb_fret3.tex";
++        t.tex = std::make_unique<TexObj>();
++        t.tex->image = vitaButtonImage('T');
++        SceneObject m;
++        m.type = "Mat", m.name = "hb_fret3.mat";
++        m.mat = std::make_unique<MatObj>(*mat->mat);
++        if (!m.mat->stages.empty()) m.mat->stages[0].tex = t.name;
++        sc.add(std::move(t));
++        sc.add(std::move(m));
++    }
++#endif
+     void addFretIcons() {
++#if defined(__vita__)
++        return addVitaIcons();
++#endif
+         Scene& sc = scene_->scene();
+         const SceneObject* tex = sc.find("hb_fret1.tex");
+         const SceneObject* mat = sc.find("hb_fret1.mat");
+@@ -1507,6 +1589,9 @@
+     int k = 0;
+     // Button / strum element (ButtonHBElement_v5): box, then the icon.
+     auto button = [&](const std::string& elem, bool isStrum) {
++#if defined(__vita__)
++        isStrum = false;  // the D-pad's icon is as wide as a button's
++#endif
+         float width = isStrum ? strumSpacing : buttonSpacing;
+         mid(cursor, width);
+         res.drawMeshAt("help_box_left.mesh", vp, at(local("help_box_left.mesh"), cursor));
+diff --git a/gd-game-01/engine/src/ui/custom_songs_panel.cpp b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+--- a/gd-game-01/engine/src/ui/custom_songs_panel.cpp
++++ b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad), not frets.
+ // Modified by irxd on 2026-12-08: PS Vita: the overlay opens again on the song last chosen in it (view, folder, cursor).
+ // Modified by irxd on 2026-12-08: PS Vita: Custom Songs text larger, rows taller (it is shown at 960 x 544).
+ // Modified by irxd on 2026-12-08: PS Vita: no green "G" beside each song (the same on every row); the artist takes its place.
+@@ -287,8 +288,13 @@
+             const float ty = listTop_ + (view - th) * (scroll_ / (content - view));
+             quad(scrollX_ + o, ty, scrollX_ + o + 8, ty + th, {0.8f, 0.72f, 0.5f, 0.6f});
+         }
++#if defined(__vita__)
++        text("impactor.font", "CROSS  select / open      CIRCLE  back      LEFT/RIGHT  change view", (bx0 + bx1) / 2, boxY1_ - 26, 15,
++             kDim, 0x22);
++#else
+         text("impactor.font", "GREEN  select / open      RED  back      LEFT/RIGHT  change view", (bx0 + bx1) / 2, boxY1_ - 26, 15,
+              kDim, 0x22);
++#endif
+     }
+ 
+     // ---- GH1 port-draw helpers (as gamepad_panel.cpp) ----
+diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
+--- a/gd-game-01/engine/src/ui/select_panels.cpp
++++ b/gd-game-01/engine/src/ui/select_panels.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad), not frets.
+ // Modified by irxd on 2026-11-10: PS Vita: character preview cache of 2 models (schedule).
+ // Modified by irxd on 2026-11-11: PS Vita: Max FPS 30 (default, steady) or 60, paced by vitaGL's vblank interval.
+ // Modified by irxd on 2026-11-11: PS Vita: Performance Mode (30 FPS, 60 FPS, Notes Only) and the Crowd setting.
+@@ -32,6 +33,12 @@
+ #include "vita_settings.h"  // the Vita port's vita/src: settings the Vita does not show
+ #endif
+ 
++#if defined(__vita__)
++#define GD01_SELECT_NAME "Cross"
++#else
++#define GD01_SELECT_NAME "green"
++#endif
++
+ namespace {
+ 
+ // AI Upscaling: FSR 3.1 and DLSS 4 run in Vulkan beside desktop OpenGL
+@@ -1130,7 +1137,7 @@
+              "Power; the top corner pauses. On by default on the Steam Deck and Android (always on in the Android "
+              "app). Its settings are in GAMEPADS > Player 1 > Customize inputs."},
+             {Kind::Button, "calibrate", "Audio / Video Calibration", true,
+-             "Measures your setup's delay so notes are judged and drawn in time. First strum (or press green) on each "
++             "Measures your setup's delay so notes are judged and drawn in time. First strum (or press " GD01_SELECT_NAME ") on each "
+              "tick you HEAR, then on each flash you SEE, 8 times each. Back cancels.",
+              {{"", "Calibrate..."}}},
+             {Kind::Button, "calibrate_reset", "Reset Calibration", true,
+@@ -1981,12 +1988,12 @@
+         if (cal_.phase == 3) {
+             text("impactor.font", "Audio " + signedMs(std::to_string(std::lround(cal_.audio))) + "   Video " +
+                  signedMs(std::to_string(std::lround(cal_.video))), cx, cy, 34, kOn, 0x22);
+-            text("impactor.font", "Saved. Press green to close.", cx, cy + 60, 22, kNormal, 0x22);
++            text("impactor.font", "Saved. Press " GD01_SELECT_NAME " to close.", cx, cy + 60, 22, kNormal, 0x22);
+             return;
+         }
+         const bool audio = cal_.phase == 1;
+         text("impactor.font", audio ? "Step 1 of 2: AUDIO" : "Step 2 of 2: VIDEO", cx, 200, 30, kAccent, 0x22);
+-        text("impactor.font", audio ? "Strum or press green on each tick you HEAR" : "Strum or press green on each flash you SEE", cx, 245,
++        text("impactor.font", audio ? "Strum or press " GD01_SELECT_NAME " on each tick you HEAR" : "Strum or press " GD01_SELECT_NAME " on each flash you SEE", cx, 245,
+              24, kNormal, 0x22);
+         if (!audio) {  // the ring, lit for 120 ms on each beat
+             float lit = cal_.flashNs ? std::max(0.0f, 1 - float(SDL_GetTicksNS() - cal_.flashNs) / 120e6f) : 0;
+diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input/input.cpp
+--- a/gd-game-01/engine/src/input/input.cpp
++++ b/gd-game-01/engine/src/input/input.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Triangle is the yellow fret's shortcut in the menus, whatever the Button Layout.
+ // Modified by irxd on 2026-11-10: PS Vita joypad fret layout (defaults); fret helper buttons in a song.
+ // Modified by irxd on 2026-11-11: PS Vita joypad frets moved to D-pad Left, L, R, Circle, Cross.
+ // Modified by irxd on 2026-11-12: PS Vita: a D-pad fret is only its direction outside a song (no select on D-pad Left).
+@@ -943,6 +944,15 @@
+         return false;
+     };
+ #endif
++#if defined(__vita__)
++    // Triangle: the menus' yellow fret shortcuts (GAMEPADS, CUSTOM SONGS), as
++    // the help bar shows, unless it is a fret of its own (which acts as that).
++    const bool yellow = joypad && p.buttons[SDL_GAMEPAD_BUTTON_NORTH] && !inGame() && !isFret(SDL_GAMEPAD_BUTTON_NORTH);
++    if (yellow != p.vitaYellow) {
++        p.vitaYellow = yellow;
++        emit(out, Action::Fret2, yellow, ts, ControllerMode::Joypad, std::max(p.slot, 0));
++    }
++#endif
+     for (size_t k = 0; k < 4; ++k)
+         if (help[k] != p.helper[k]) {
+             p.helper[k] = help[k];
+diff --git a/gd-game-01/engine/src/input/input.h b/gd-game-01/engine/src/input/input.h
+--- a/gd-game-01/engine/src/input/input.h
++++ b/gd-game-01/engine/src/input/input.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Triangle is the yellow fret's shortcut in the menus, whatever the Button Layout.
+ // Modified by irxd on 2026-11-15: PS Vita: Rear Touch Strum (the rear touchpad kept apart from the screen).
+ // Modified by irxd on 2026-11-19: PS Vita: the rear touchpad's left and right halves are bindable buttons.
+ #pragma once
+@@ -306,6 +307,9 @@
+         std::array<int16_t, SDL_GAMEPAD_AXIS_COUNT> axes{}, rest{};
+         std::array<bool, size_t(Control::Count)> down{};
+         std::array<bool, 4> helper{};  // the built-in menu helpers held (Input::update)
++#if defined(__vita__)
++        bool vitaYellow = false;  // Triangle held as the menus' yellow fret
++#endif
+         float whammyAxis = 0;
+         int gyroFrames = 0;  // A2: an axis-bound Gyro's tilt-hold counter (poll)
+         uint64_t settleNs = 0;  // until then (300 ms after connecting) its axes settle: rest re-read, no actions

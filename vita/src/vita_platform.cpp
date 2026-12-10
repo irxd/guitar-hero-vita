@@ -1110,6 +1110,7 @@ int __wrap_main(int argc, char** argv) {
             if (const char* eq = std::strchr(word, '='); eq && word[0] != '-') {
                 const std::string name(word, size_t(eq - word));
                 setenv(name.c_str(), eq + 1, 1);
+                SDL_setenv_unsafe(name.c_str(), eq + 1, 1);  // SDL_getenv reads a copy made before this
                 SDL_Log("vita: %s from %s", word, kArgsPath);
                 continue;
             }
