@@ -1,0 +1,171 @@
+diff --git a/gd-game-01/engine/src/audio/mixer.cpp b/gd-game-01/engine/src/audio/mixer.cpp
+--- a/gd-game-01/engine/src/audio/mixer.cpp
++++ b/gd-game-01/engine/src/audio/mixer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the audio thread stays off the game thread's core.
+ #include "audio/mixer.h"
+ 
+ #include <algorithm>
+@@ -11,6 +12,10 @@
+ #include "gd/core/audio/output.h"
+ #endif
+ 
++#if defined(__vita__)
++#include <psp2/kernel/threadmgr.h>
++#endif
++
+ struct AudioRoute::Impl {
+ #if GDCORE_HAS_AUDIO
+     std::unique_ptr<gd::core::audio::Output> out;
+@@ -251,6 +256,17 @@ void SDLCALL Mixer::callback(void* user, SDL_AudioStream* stream, int additional
+     auto* self = static_cast<Mixer*>(user);
+     int frames = additional / int(2 * sizeof(float));
+     if (frames <= 0) return;
++#if defined(__vita__)
++    // SDL's audio thread may run on any core and ranks above the game thread:
++    // now and then it landed on core 0 and held the game up for the whole
++    // callback (4-7 ms, a late frame each time). Cores 1 and 2 only.
++    static SceUID placed = -1;
++    if (const SceUID thread = sceKernelGetThreadId(); thread != placed && !SDL_IsMainThread()) {
++        placed = thread;
++        const int mask = sceKernelChangeThreadCpuAffinityMask(thread, SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2);
++        if (mask < 0) SDL_Log("vita: audio thread not moved off core 0: 0x%08x", unsigned(mask));
++    }
++#endif
+     std::lock_guard<std::mutex> lock(self->mutex_);
+     self->fill(frames);
+     for (float& x : self->out_) x = std::clamp(x, -1.0f, 1.0f);
+diff --git a/gd-game-01/engine/src/audio/mixer.h b/gd-game-01/engine/src/audio/mixer.h
+--- a/gd-game-01/engine/src/audio/mixer.h
++++ b/gd-game-01/engine/src/audio/mixer.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: starting a sound no longer waits for the audio device.
+ #pragma once
+ 
+ #include <SDL3/SDL.h>
+@@ -137,6 +138,12 @@ private:
+     std::unique_ptr<AudioRoute> route_;  // a gd-engine-core output draining stream_ (not local)
+     std::string routedBackend_;
+     void resumeDevice() {
++#if defined(__vita__)
++        // open() started the device and nothing pauses it. SDL's call takes
++        // the device's lock, which its audio thread holds while the Vita
++        // plays a buffer: up to 23 ms here, for nothing.
++        return;
++#endif
+         if (!route_) SDL_ResumeAudioStreamDevice(stream_);  // a routed stream has no SDL device
+     }
+     int rate_ = 44100;
+diff --git a/gd-game-01/engine/src/audio/spu.cpp b/gd-game-01/engine/src/audio/spu.cpp
+--- a/gd-game-01/engine/src/audio/spu.cpp
++++ b/gd-game-01/engine/src/audio/spu.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: cheaper echo and reverb (block loops; nothing while silent).
+ #include "audio/spu.h"
+ 
+ #include <algorithm>
+@@ -138,6 +139,86 @@ struct Spu::Reverb {
+             pre[size_t(c)].i = 0;
+         }
+     }
++#if defined(__vita__)
++    // The same sums as process() below, one comb / allpass at a time over the
++    // whole block, and nothing at all once the sound has died out: with no
++    // input and an output under 1e-5 (-100 dB) for a second, longer than any
++    // of the delays. Two reverbs took 2 ms of every 23 ms, also in silence.
++    bool idle = false;
++    int quiet = 0;  // frames
++    std::vector<float> dry, sum;
++    void processVita(const float* in, float* out, int frames, int r, float wet) {
++        if (r != rate) setup(r), idle = true;
++        bool silent = true;
++        for (int i = 0; i < frames * 2 && silent; ++i) silent = in[i] == 0.0f;
++        if (idle && silent) return;
++        if (idle) idle = false, quiet = 0;
++        dry.resize(size_t(frames)), sum.resize(size_t(frames));
++        float peak = 0;
++        for (int c = 0; c < 2; ++c) {
++            Delay& d = pre[size_t(c)];
++            float* w = sum.data();
++            if (echo) {
++                for (int f = 0; f < frames; ++f) {
++                    const float y = d.buf[d.i];
++                    d.buf[d.i] = in[f * 2 + c] + y * feedback;
++                    if (++d.i == d.buf.size()) d.i = 0;
++                    w[f] = y;
++                }
++            } else {
++                float* x = dry.data();
++                for (int f = 0; f < frames; ++f) {
++                    x[f] = d.buf[d.i] * 0.015f;
++                    d.buf[d.i] = in[f * 2 + c];
++                    if (++d.i == d.buf.size()) d.i = 0;
++                    w[f] = 0;
++                }
++                const float keep = 1 - damp;
++                for (Comb& cb : combs[size_t(c)]) {
++                    float store = cb.store;
++                    for (int f = 0; f < frames;) {
++                        const int n = std::min(frames - f, int(cb.buf.size() - cb.i));
++                        float* b = cb.buf.data() + cb.i;
++                        for (int k = 0; k < n; ++k) {
++                            const float y = b[k];
++                            store = y * keep + store * damp;
++                            b[k] = x[f + k] + store * feedback;
++                            w[f + k] += y;
++                        }
++                        f += n;
++                        if ((cb.i += size_t(n)) == cb.buf.size()) cb.i = 0;
++                    }
++                    cb.store = store;
++                }
++                for (Allpass& ap : allpasses[size_t(c)])
++                    for (int f = 0; f < frames;) {
++                        const int n = std::min(frames - f, int(ap.buf.size() - ap.i));
++                        float* b = ap.buf.data() + ap.i;
++                        for (int k = 0; k < n; ++k) {
++                            const float v = w[f + k], y = b[k];
++                            b[k] = v + y * 0.5f;
++                            w[f + k] = y - v;
++                        }
++                        f += n;
++                        if ((ap.i += size_t(n)) == ap.buf.size()) ap.i = 0;
++                    }
++            }
++            for (int f = 0; f < frames; ++f) {
++                out[f * 2 + c] += w[f] * wet;
++                peak = std::max(peak, std::fabs(w[f]));
++            }
++        }
++        quiet = silent && peak < 1e-5f ? quiet + frames : 0;
++        if (quiet > r) {
++            idle = true;  // the leftovers (under -100 dB) go, for the next sound
++            for (Delay& d : pre) std::fill(d.buf.begin(), d.buf.end(), 0.0f);
++            for (auto& ch : combs)
++                for (Comb& cb : ch) std::fill(cb.buf.begin(), cb.buf.end(), 0.0f), cb.store = 0;
++            for (auto& ch : allpasses)
++                for (Allpass& ap : ch) std::fill(ap.buf.begin(), ap.buf.end(), 0.0f);
++        }
++    }
++#endif
+     // in: interleaved send; adds wet * reverb into out.
+     void process(const float* in, float* out, int frames, int r, float wet) {
+         if (r != rate) setup(r);
+@@ -289,6 +370,11 @@ void Spu::mix(float* out, int frames, int rate) {
+             v.freeStamp = freeCounter_--;
+         }
+     }
++#if defined(__vita__)
++    echo_->processVita(send0_.data(), out, frames, rate, echoWet_ * master_);
++    studio_->processVita(send1_.data(), out, frames, rate, studioWet_ * master_);
++#else
+     echo_->process(send0_.data(), out, frames, rate, echoWet_ * master_);
+     studio_->process(send1_.data(), out, frames, rate, studioWet_ * master_);
++#endif
+ }

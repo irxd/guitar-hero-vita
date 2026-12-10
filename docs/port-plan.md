@@ -712,3 +712,17 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 - 2026-12-10: Man in the Box (user's .sng, 7 tracks unmixed, fest, Expert, Light, autoplay; run 20261210-174900): 59.9 FPS all song, slowest frame in play 22 ms, 0 audio waits.
 - 2026-12-10: **Whammy always full in manual play** (user; autoplay felt right): a stick or shake also sends the digital Whammy action, which set the bar to 1; autoplay drops actions. **Patch 0078**: the analog strength counts. User: "whammy works now". In v0.3.2.
 - 2026-12-10: Released v0.3.2: https://github.com/irxd/guitar-hero-vita/releases/tag/v0.3.2 (tag v0.3.2 on 8f0c719; VPK sha256 064fe46d…9aca, source 456d85c8…85bc).
+- 2026-12-10: **What the GH3 port found, checked here** (user: both ports at their best). Audio thread and song start fixed (**patches 0079, 0080**); the rest GH1 already has. Not committed; the build is on the Vita.
+  - **The stray late frames in songs were the audio thread.** Temporary timers (probe, removed): SDL's audio thread has no core of its own and ranks one step above the game thread; 1-5 times every 10 s its callback (4-7 ms) ran on core 0 and the frame came late by that much, in whatever phase it hit. Now cores 1 and 2 only. Its work also went down, 17-21 % to 8-15 % of a core: the echo and reverb took 2.1 ms of each 23 ms, also in silence (now 0.1 ms silent; the same sound to 2e-7 in a PC test).
+  - **The GH3 sound lock** is here too, in one place: `Mixer::resumeDevice()` at each song, menu loop, preview or crowd loop start waited 18-23 ms for SDL's device lock. Now nothing: the device already runs. GH1's sound effects go through one mixer with no streams to bind, and their own locks never waited over 0.01 ms.
+  - **Song start**: frames 1-7 took 28-33 ms: patch 0011's self-check (upstream's bone code and ours, compared for each character's first 8 poses). ~1,700 logged characters all matched, so one pose now.
+  - Hardware, 5 s windows, 60 FPS Light, autoplay, before -> after:
+    | Song | FPS | Frames over 17 ms per window | Slowest frame | cpu |
+    |---|---|---|---|---|
+    | Sharp Dressed Man (both with the timers in) | 59.9 -> 59.9 | 0.6 -> 0.1 | 22.5 -> 18.1 ms | 12.8 -> 12.7 ms |
+    | Tom Sawyer (8 tracks, Expert) | 59.9 -> 59.9 | 12.9 -> 5.1 | 23.9 -> 19.3 ms | 14.5 -> 14.2 ms |
+    | I Love Rock and Roll, Max FPS 60 with the crowd | 56.2 -> 56.4 | 109 -> 107 | 34.2 -> 34.1 ms | 16.9 -> 16.7 ms |
+    (runs 20261210-230040 / -231032, -232323 / -232619, -231738 / -232031). With the crowd the game thread's drawing is the limit (cpu ~20 ms in wide shots), which none of this touches.
+  - Ruled out: *client arrays* (every draw already reads GL buffers; the GL thread's log says 0.0 direct draws a frame; its vertex buffers are drawn from offset 0); *skinning on three cores* (the GPU skins, patch 0019); *particle shaders* (no-discard and plain-texture programs since patch 0044); *half floats* (no gain here either, 2026-11-16).
+  - User, by ear on the Vita: "sounds good". Measured: the menus' movie as before (59.9 FPS; 144-151 pictures shown of 150 per 5 s, 126-150 before).
+  - Idea, not done: with the crowd on, animating the band, guitarist and crowd on another core would take ~2-3 ms off the game thread.
