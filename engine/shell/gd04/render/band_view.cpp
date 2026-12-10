@@ -24,36 +24,13 @@
 
 namespace {
 
-// Four floats. The skinning is the Vita's largest cost, and GCC does not turn plain float code
-// into NEON instructions by itself (they are not IEEE exact).
-#if defined(__ARM_NEON)
-using F4 = float32x4_t;
-inline F4 load4(const float* p) { return vld1q_f32(p); }
-inline void store4(float* p, F4 a) { vst1q_f32(p, a); }
-inline F4 mul(F4 a, float s) { return vmulq_n_f32(a, s); }
-inline F4 mla(F4 acc, F4 a, float s) { return vmlaq_n_f32(acc, a, s); }
-inline F4 sum(F4 a, F4 b) { return vaddq_f32(a, b); }
-// Four colours (1.0 = 128) to bytes, clamped.
-inline void storeColour(uint8_t* p, F4 a) {
-    const uint16x4_t w = vqmovn_u32(vcvtq_u32_f32(vmulq_n_f32(a, 128.0f)));
-    const uint8x8_t b = vqmovn_u16(vcombine_u16(w, w));
-    vst1_lane_u32(reinterpret_cast<uint32_t*>(p), vreinterpret_u32_u8(b), 0);
-}
-#else
-struct F4 {
-    float v[4];
+// What one character's vertices are skinned with. The vectors hold four floats.
+struct SkinJob {
+    const float* bones;       // 16 a bone: the matrix's columns, so a point is x * c0 + y * c1 + z * c2 + c3
+    float ambient[4];         // x 128, alpha too
+    float dirs[3][4];         // x, y, z of the lights' directions
+    float colours[4][4];      // the lights' colours x 128 (alpha 0); black: no light
 };
-inline F4 load4(const float* p) { return {{p[0], p[1], p[2], p[3]}}; }
-inline void store4(float* p, F4 a) {
-    for (int i = 0; i < 4; ++i) p[i] = a.v[i];
-}
-inline F4 mul(F4 a, float s) { return {{a.v[0] * s, a.v[1] * s, a.v[2] * s, a.v[3] * s}}; }
-inline F4 mla(F4 acc, F4 a, float s) { return {{acc.v[0] + a.v[0] * s, acc.v[1] + a.v[1] * s, acc.v[2] + a.v[2] * s, acc.v[3] + a.v[3] * s}}; }
-inline F4 sum(F4 a, F4 b) { return {{a.v[0] + b.v[0], a.v[1] + b.v[1], a.v[2] + b.v[2], a.v[3] + b.v[3]}}; }
-inline void storeColour(uint8_t* p, F4 a) {
-    for (int i = 0; i < 4; ++i) p[i] = uint8_t(std::clamp(a.v[i] * 128.0f, 0.0f, 255.0f));
-}
-#endif
 
 constexpr float kReach = 2.5f;  // metres
 
@@ -129,6 +106,74 @@ gfx::ProgramDesc cutDesc() {
 }
 
 const qb::Struct* structAt(const qb::Value* v) { return v && v->type == qb::Type::Struct ? v->st.get() : nullptr; }
+
+// Skins and lights vertices: their position by up to three bones; the ambient colour plus each
+// light's by N.L. All in NEON registers on the Vita: moving a float between NEON, VFP and the
+// ARM registers stalls for tens of cycles, and this is the frame's largest cost.
+template <class Src>
+void skin(const SkinJob& job, const Src* src, size_t count, Vtx* out) {
+#if defined(__ARM_NEON)
+    const float32x4_t ambient = vld1q_f32(job.ambient), zero = vdupq_n_f32(0);
+    const float32x4_t dx = vld1q_f32(job.dirs[0]), dy = vld1q_f32(job.dirs[1]), dz = vld1q_f32(job.dirs[2]);
+    const float32x4_t l0 = vld1q_f32(job.colours[0]), l1 = vld1q_f32(job.colours[1]), l2 = vld1q_f32(job.colours[2]), l3 = vld1q_f32(job.colours[3]);
+    for (size_t i = 0; i < count; ++i) {
+        const Src& s = src[i];
+        __builtin_prefetch(&s + 4);
+        const float* b0 = job.bones + size_t(s.bones[0]) * 16;
+        float32x4_t c0 = vld1q_f32(b0), c1 = vld1q_f32(b0 + 4), c2 = vld1q_f32(b0 + 8), c3 = vld1q_f32(b0 + 12);
+        if (s.count > 1) {
+            const float32x4_t w = vld1q_f32(s.weights);
+            const float32x2_t wl = vget_low_f32(w), wh = vget_high_f32(w);
+            const float* b1 = job.bones + size_t(s.bones[1]) * 16;
+            c0 = vmlaq_lane_f32(vmulq_lane_f32(c0, wl, 0), vld1q_f32(b1), wl, 1);
+            c1 = vmlaq_lane_f32(vmulq_lane_f32(c1, wl, 0), vld1q_f32(b1 + 4), wl, 1);
+            c2 = vmlaq_lane_f32(vmulq_lane_f32(c2, wl, 0), vld1q_f32(b1 + 8), wl, 1);
+            c3 = vmlaq_lane_f32(vmulq_lane_f32(c3, wl, 0), vld1q_f32(b1 + 12), wl, 1);
+            if (s.count > 2) {
+                const float* b2 = job.bones + size_t(s.bones[2]) * 16;
+                c0 = vmlaq_lane_f32(c0, vld1q_f32(b2), wh, 0);
+                c1 = vmlaq_lane_f32(c1, vld1q_f32(b2 + 4), wh, 0);
+                c2 = vmlaq_lane_f32(c2, vld1q_f32(b2 + 8), wh, 0);
+                c3 = vmlaq_lane_f32(c3, vld1q_f32(b2 + 12), wh, 0);
+            }
+        }
+        const float32x4_t a = vld1q_f32(s.pos), b = vld1q_f32(s.nrm + 1);  // px py pz nx; ny nz u v
+        const float32x2_t pl = vget_low_f32(a), ph = vget_high_f32(a), nl = vget_low_f32(b), uv = vget_high_f32(b);
+        const float32x4_t pos = vmlaq_lane_f32(vmlaq_lane_f32(vmlaq_lane_f32(c3, c0, pl, 0), c1, pl, 1), c2, ph, 0);
+        const float32x4_t n = vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(c0, ph, 1), c1, nl, 0), c2, nl, 1);
+        const float32x2_t n0 = vget_low_f32(n), n1 = vget_high_f32(n);
+        const float32x4_t ndl = vmaxq_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(dx, n0, 0), dy, n0, 1), dz, n1, 0), zero);
+        const float32x2_t e = vget_low_f32(ndl), f = vget_high_f32(ndl);
+        const float32x4_t colour = vmlaq_lane_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmlaq_lane_f32(ambient, l0, e, 0), l1, e, 1), l2, f, 0), l3, f, 1);
+        const uint16x4_t wide = vqmovn_u32(vcvtq_u32_f32(colour));
+        Vtx& o = out[i];
+        vst1q_f32(o.pos, pos);  // and uv[0], written next
+        vst1_f32(o.uv, uv);
+        vst1_lane_u32(reinterpret_cast<uint32_t*>(o.rgba), vreinterpret_u32_u8(vqmovn_u16(vcombine_u16(wide, wide))), 0);
+    }
+#else
+    for (size_t i = 0; i < count; ++i) {
+        const Src& s = src[i];
+        float c[16];
+        for (int k = 0; k < 16; ++k) {
+            c[k] = job.bones[size_t(s.bones[0]) * 16 + size_t(k)] * (s.count > 1 ? s.weights[0] : 1.0f);
+            for (int j = 1; j < s.count; ++j) c[k] += job.bones[size_t(s.bones[j]) * 16 + size_t(k)] * s.weights[j];
+        }
+        Vtx& o = out[i];
+        float n[3], colour[4] = {job.ambient[0], job.ambient[1], job.ambient[2], job.ambient[3]};
+        for (int r = 0; r < 3; ++r) {
+            o.pos[r] = c[r] * s.pos[0] + c[4 + r] * s.pos[1] + c[8 + r] * s.pos[2] + c[12 + r];
+            n[r] = c[r] * s.nrm[0] + c[4 + r] * s.nrm[1] + c[8 + r] * s.nrm[2];
+        }
+        for (int k = 0; k < 4; ++k) {
+            const float ndl = std::max(0.0f, n[0] * job.dirs[0][k] + n[1] * job.dirs[1][k] + n[2] * job.dirs[2][k]);
+            for (int r = 0; r < 3; ++r) colour[r] += job.colours[k][r] * ndl;
+        }
+        o.uv[0] = s.uv[0], o.uv[1] = s.uv[1];
+        for (int r = 0; r < 4; ++r) o.rgba[r] = uint8_t(std::clamp(colour[r], 0.0f, 255.0f));
+    }
+#endif
+}
 
 }  // namespace
 
@@ -265,6 +310,8 @@ int BandView::add(gfx::RenderDevice& dev, const band::Model& model, std::string&
                         v.bones[v.count] = m.blendIndices[k][c];
                         v.weights[v.count++] = m.blendWeights[k][c];
                     }
+                if (!v.count) v.count = 2;  // no bones: two of weight 0
+                for (int c = 0; c < v.count; ++c) mem.maxBone = std::max(mem.maxBone, v.bones[c]);
                 mem.src.push_back(v);
             }
             for (const auto& t : m.triangles())
@@ -375,6 +422,15 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
                     const std::vector<venue::LightState>& lights, const venue::LightShow& show) {
     stats_.drawsLastFrame = 0;
     if (!dev_ || !program_) return;
+    // GD04_PERF: where the time of this view's draws goes, each 300 of them.
+    static const bool perf = SDL_getenv("GD04_PERF") != nullptr;
+    uint64_t mark = perf ? SDL_GetTicksNS() : 0;
+    auto lap = [&](int part) {
+        if (!perf) return;
+        const uint64_t now = SDL_GetTicksNS();
+        lapNs_[part] += now - mark;
+        mark = now;
+    };
     if (shadowPass_) {  // no shadows: nothing was skinned for draw to reuse
         stale_ = true;
         return;
@@ -402,7 +458,7 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
     for (const Instance& in : instances) {
         if (in.member < 0 || size_t(in.member) >= members_.size() || !in.skin) continue;
         Member& m = members_[size_t(in.member)];
-        if (m.src.empty()) continue;
+        if (m.src.empty() || m.maxBone >= in.skin->size()) continue;
         const std::vector<bandanim::Mat34>& sk = *in.skin;
         // The bones' matrices by columns, so a point is x * c0 + y * c1 + z * c2 + c3.
         bones_.resize(sk.size() * 16);
@@ -433,47 +489,22 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
             continue;
         }
         if (!reuse) {
+            lap(0);
             Lit lit;
             lightsOf(in.lightGroups, v, lights, show, fwd.data(), lit);
-            const float ambient[4] = {lit.ambient[0], lit.ambient[1], lit.ambient[2], 1};  // alpha 1.0
-            const F4 base = load4(ambient);
-            F4 lightColour[4];
-            for (int k = 0; k < lit.count; ++k) {
-                const float c[4] = {lit.l[k].color[0], lit.l[k].color[1], lit.l[k].color[2], 0};
-                lightColour[k] = load4(c);
-            }
+            lap(1);
+            SkinJob job{};
+            job.bones = bones_.data();
+            for (size_t c = 0; c < 4; ++c) job.ambient[c] = (c < 3 ? lit.ambient[c] : 1.0f) * 128;
+            for (size_t k = 0; k < size_t(lit.count); ++k)
+                for (size_t c = 0; c < 3; ++c) job.dirs[c][k] = lit.l[k].dir[c], job.colours[k][c] = lit.l[k].color[c] * 128;
             scratch_.resize(m.src.size() * (sizeof(Vtx) / sizeof(float)));
             Vtx* out = reinterpret_cast<Vtx*>(scratch_.data());
-            const size_t boneCount = sk.size();
-            for (size_t i = 0; i < m.src.size(); ++i) {
-                const SrcVertex& s = m.src[i];
-                Vtx& o = out[i];
-                if (!s.count || s.bones[0] >= boneCount || (s.count > 1 && s.bones[1] >= boneCount) || (s.count > 2 && s.bones[2] >= boneCount)) {
-                    o = Vtx{};
-                    continue;
-                }
-                const float* b0 = &bones_[size_t(s.bones[0]) * 16];
-                F4 c[4] = {load4(b0), load4(b0 + 4), load4(b0 + 8), load4(b0 + 12)};
-                if (s.count > 1) {
-                    for (F4& f : c) f = mul(f, s.weights[0]);
-                    for (int j = 1; j < s.count; ++j) {
-                        const float* bj = &bones_[size_t(s.bones[j]) * 16];
-                        for (int k = 0; k < 4; ++k) c[k] = mla(c[k], load4(bj + 4 * k), s.weights[j]);
-                    }
-                }
-                store4(o.pos, sum(mla(mla(mul(c[0], s.pos[0]), c[1], s.pos[1]), c[2], s.pos[2]), c[3]));  // and uv[0], written below
-                float n[4];
-                store4(n, mla(mla(mul(c[0], s.nrm[0]), c[1], s.nrm[1]), c[2], s.nrm[2]));
-                F4 colour = base;
-                for (int k = 0; k < lit.count; ++k) {
-                    const auto& l = lit.l[k];
-                    const float ndl = n[0] * l.dir[0] + n[1] * l.dir[1] + n[2] * l.dir[2];
-                    if (ndl > 0) colour = mla(colour, lightColour[k], ndl);
-                }
-                o.uv[0] = s.uv[0], o.uv[1] = s.uv[1];
-                storeColour(o.rgba, colour);
-            }
+            skin(job, m.src.data(), m.src.size(), out);
+            lap(2);
+            lapVerts_ += m.src.size();
             d.updateBuffer(m.vb, 0, out, m.src.size() * sizeof(Vtx));
+            lap(3);
         }
         for (const Mesh& mesh : m.meshes) {
             const bool cut = mesh.alphaRef > 0 || mesh.fixAlpha >= 0;
@@ -496,5 +527,13 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
             d.draw(c);
             ++stats_.drawsLastFrame;
         }
+        lap(4);
+    }
+    if (perf && ++lapCount_ == 300) {
+        SDL_Log("perf band view: %.0f vertices a draw; us: bones %.0f lights %.0f skin %.0f upload %.0f draws %.0f (%llu)", double(lapVerts_) / 300,
+                double(lapNs_[0]) / 3e5, double(lapNs_[1]) / 3e5, double(lapNs_[2]) / 3e5, double(lapNs_[3]) / 3e5, double(lapNs_[4]) / 3e5,
+                static_cast<unsigned long long>(stats_.drawsLastFrame));
+        for (uint64_t& n : lapNs_) n = 0;
+        lapCount_ = 0, lapVerts_ = 0;
     }
 }

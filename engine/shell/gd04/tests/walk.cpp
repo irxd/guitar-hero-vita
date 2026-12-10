@@ -67,7 +67,7 @@ Walk::Walk(const std::string& name) : name_(name) {
         // The keyboard's Enter selects in the menus (the owner's rule: Enter is Start).
         steps_.push_back({"quickplay_select_difficulty_fs", {"key:Return"}, 20000});
         steps_.push_back({"quickplay_setlist_fs", {"clear:topscores", "wait", "wait", "shot:setlist", C}, 20000});
-        steps_.push_back({"song", {"wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "shot:song"}, 30000});
+        steps_.push_back({"song", {"wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "shot:song", "wait", "wait", "wait", "wait", "wait", "wait", "shot:song2"}, 30000});
         steps_.push_back({"song_over", {}, 600000});
         if (name == "lose") {
             // A few steps on the fail menu, over the paused song (screenshots).

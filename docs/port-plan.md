@@ -624,10 +624,12 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-10 (later): **The crowd and the stage characters** (`docs/ps2-models.md` "Crowd"; `ps2_geom.cpp`,
   `venue_view.cpp`, shell copies of `crowd.cpp`, `stage_peds.cpp`). PC (`--venuetest`): the crowd shows in all eight
   venues; the guards, caged dancer, dragon, knights, hammer, puppet and devil girls play their animations. The dancers are
-  drawn side by side into one 512 x 256 texture, the cards in one draw. Hardware: not tried yet **[verify]**: which
-  way up the dancers' texture is, and the cost of the second render target.
-- 2026-12-10 (later): **Faster characters** (not measured yet). No shadow maps (`GD04_NO_SHADOWS` set by
+  drawn side by side into one 512 x 256 texture, the cards in one draw. Hardware: the crowd stands the
+  right way up (screenshot of z_budokan); the dancers' target and the draw take about 2.6 ms a frame together.
+- 2026-12-10 (later): **Faster characters: gate P4's frame rate met with everything on.** No shadow maps (`GD04_NO_SHADOWS` set by
   `shell_stubs.cpp`: two unused depth targets and their pass); the skinning and lighting in NEON intrinsics
   (`band_view.cpp`; the plain C++ version of the same code gives pictures identical to before on the PC); a character
-  out of view is not skinned. The Vita's NEON path has not run yet **[verify]**. Skinning on other cores: only if this is
-  not enough. PC: a quick-play song in z_artdeco with everything on runs to its end.
+  out of view is not skinned. The first NEON version, on small
+  wrapper types, gained nothing (16 ms for 15,108 vertices: values moved between NEON and ARM registers); one kernel
+  that stays in NEON registers takes 6.8 ms. Hardware (*Slow Ride* by the walk, crowd and stage peds on, song lines
+  after the first): z_video 38.6-48.0 fps (27.8-31.9 before), z_budokan 43.1-47.9, z_hell 35.8-57.5; no crash. PC: a quick-play song in z_artdeco with everything on runs to its end.

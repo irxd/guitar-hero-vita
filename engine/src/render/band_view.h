@@ -120,10 +120,11 @@ private:
         float pos[3], nrm[3], uv[2];
         uint8_t bones[3];
         uint8_t count = 0;
-        float weights[3];
+        float weights[4];  // the fourth unused: they load as four
     };
     struct Member {
         std::vector<SrcVertex> src;
+        uint8_t maxBone = 0;
         std::vector<Mesh> meshes;
         gfx::BufferId vb, ib;
         std::vector<gfx::TextureId> textures;
@@ -152,5 +153,7 @@ private:
     float ambientBase_ = 20, ambientFactor_ = 0.5f, ambientWeight_ = 1.8f, lightWeight_[4] = {1.3f, 0.5f, 0.1f, 0.04f};
     std::vector<std::pair<uint32_t, float>> customWeights_;  // lightshow_customweights
     std::vector<float> scratch_, bones_;
+    uint64_t lapNs_[5] = {}, lapVerts_ = 0;  // GD04_PERF
+    int lapCount_ = 0;
     Stats stats_;
 };
