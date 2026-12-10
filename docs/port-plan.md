@@ -609,7 +609,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
 - 2026-12-10 (later): **The venues' light show** (`docs/ps2-models.md` "Lighting"): light group colours, light housings
   with their glows and beams, the spots on the floor, sprites, moving objects, particle textures (the zone paks'
   `.pimg`). Fixed on the way: level objects were drawn at the origin instead of at their node; the z_hell puppet
-  scripts hung the load. PC: all eight venues run, 56-155 draws a frame without the band. Hardware: not measured yet.
+  scripts hung the load. PC: all eight venues run, 56-155 draws a frame without the band. Hardware: measured with the band, below.
 - 2026-12-10 (later): **The band** (`docs/ps2-models.md` "Skins", "Skeletons and animation";
   `engine/src/data/ps2_skin.cpp`, `anim.cpp`, `engine/shell/gd04/data/band.cpp`, `render/band_view.cpp`). PC: gd04's
   `--chartest` loads, animates and draws all 80 bodies and 117 instruments on the disc; the band plays in all eight
@@ -617,4 +617,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   Deviations: no shadows; hair and chains do not swing (no `.rag` on the PS2 disc). `--chartest` still reports 4
   failures: 2 guitars' textures that are not found (Firebird sunburst, Star sky blue), and the "framed" singer cameras
   in z_budokan and z_wikker (songs without a singer there). The fret hand does not slide along the neck (no clips).
-  Hardware: installed, not measured yet.
+  Hardware (2026-12-10, *Slow Ride* by the walk, crowd and stage peds off, song lines after the first): z_video
+  31.6-37.5 fps, z_budokan 35.2-41.4, z_hell 41.4-48.9; no crash. The 30 fps of gate P4 is met without the crowd.
+  The CPU is the limit (GPU wait 0): the band takes 18 ms of z_video's 29 (14 in z_budokan, 12-13 in z_hell) and a
+  shadow pass 0.4-2.6 ms though nothing casts one. To speed up before the crowd: that pass, then skinning on the other cores.
