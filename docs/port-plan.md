@@ -621,3 +621,8 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   31.6-37.5 fps, z_budokan 35.2-41.4, z_hell 41.4-48.9; no crash. The 30 fps of gate P4 is met without the crowd.
   The CPU is the limit (GPU wait 0): the band takes 18 ms of z_video's 29 (14 in z_budokan, 12-13 in z_hell) and a
   shadow pass 0.4-2.6 ms though nothing casts one. To speed up before the crowd: that pass, then skinning on the other cores.
+- 2026-12-10 (later): **The crowd and the stage characters** (`docs/ps2-models.md` "Crowd"; `ps2_geom.cpp`,
+  `venue_view.cpp`, shell copies of `crowd.cpp`, `stage_peds.cpp`). PC (`--venuetest`): the crowd shows in all eight
+  venues; the guards, caged dancer, dragon, knights, hammer, puppet and devil girls play their animations. The dancers are
+  drawn side by side into one 512 x 256 texture, the cards in one draw. Hardware: not tried yet **[verify]**: which
+  way up the dancers' texture is, and the cost of the second render target.

@@ -39,8 +39,19 @@ struct Sprite {
     uint8_t rgba[4][4];
 };
 
+// One person of the crowd: an upright picture that faces the camera, showing one of the crowd's
+// dancers (the game draws each into a viewport texture).
+struct CrowdCard {
+    uint32_t object = 0;  // the name key of its object
+    uint8_t view = 0;     // which dancer: the crowd models' order
+    float centre[3];
+    float half[2];
+    uint8_t rgb[4][3];    // corners: two at the top, two at the bottom (I); 128 = 1.0
+};
+
 struct Geom {
     std::vector<Sprite> sprites;
+    std::vector<CrowdCard> crowd;
     std::vector<Vertex> vertices;
     std::vector<uint16_t> indices;
     std::vector<Mesh> meshes;

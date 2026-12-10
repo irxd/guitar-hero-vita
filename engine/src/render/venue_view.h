@@ -72,6 +72,7 @@ public:
     // Script visibility of nodes (hide / Unhide: the crowd's lighters): 1
     // shown, 0 hidden, -1 as created.
     void setNodeVisibility(std::function<int(uint32_t node)> f) { visible_ = std::move(f); }
+    // One texture for all of them here: the dancers side by side.
     void setOverride(uint32_t texture, gfx::TextureId id);
     // Engine constants of a camera (view and projection matrices, time) as
     // GH3's shaders read them (also the band's, render/band_view.cpp).
@@ -175,6 +176,20 @@ private:
         std::vector<std::pair<const DynMesh*, size_t>> order;  // (mesh, index in places)
         gfx::BufferId vb, ib;
     };
+    // The crowd (docs/ps2-models.md "Crowd"): cards showing the dancers' pictures (render/crowd.h),
+    // which are side by side in one texture.
+    struct Card {
+        ps2geom::CrowdCard c;
+        float group;
+        int node;
+    };
+    std::vector<Card> cards_;
+    std::vector<std::pair<float, const Card*>> cardOrder_;
+    std::vector<Vtx> cardVerts_;
+    std::vector<uint32_t> cardKeys_;  // the dancers' texture names, in the order of their pictures
+    gfx::TextureId cardTexture_;
+    gfx::BufferId cardVb_, cardIb_;
+    void drawCrowd(const venue::CamPose& cam);
     struct Place {
         gfx::Mat4 m;
         float tint[4];

@@ -139,6 +139,46 @@ void readPacket(const View& v, size_t at, const Mesh& proto, Geom& out) {
     }
 }
 
+// The crowd's packet (docs/ps2-models.md "Crowd").
+void readCrowd(const View& v, size_t at, uint32_t object, Geom& out) {
+    float origin[3];
+    for (size_t k = 0; k < 3; ++k) origin[k] = v.f32(at + 0x10 + 4 * k);
+    const float scale = v.f32(at + 0x1C);
+    size_t p = at + 0x40, colours = 0, pos = 0;
+    uint32_t colourN = 0, posN = 0;
+    uint8_t view = 0;
+    float half[2] = {};
+    while (p + 4 <= v.size) {
+        const uint32_t w = v.u32(p), cmd = (w >> 24) & 0x7F, num = ((w >> 16) & 0xFF) ? ((w >> 16) & 0xFF) : 256;
+        p += 4;
+        if (cmd >= 0x60) {
+            const uint32_t form = cmd & 0x6F;
+            const size_t bytes = (size_t(unpackBytes(form)) * num + 3) & ~size_t(3);
+            v.check(p, bytes);
+            if (form == 0x6A && !colourN) colours = p, colourN = num;
+            else if (form == 0x68) half[0] = v.f32(p) / 506.0f, half[1] = v.f32(p + 4) / 440.0f;
+            else if (form == 0x69) pos = p, posN = num;
+            else if (form == 0x6C) ++view;  // the next viewport's texture
+            else if (form == 0x6E && num == posN) {
+                for (uint32_t i = 0; i < num; ++i) {
+                    CrowdCard c{};
+                    c.object = object, c.view = view;
+                    for (size_t k = 0; k < 3; ++k) c.centre[k] = origin[k] + float(v.u16(pos + 6 * i + 2 * k)) * scale;
+                    c.half[0] = half[0], c.half[1] = half[1];
+                    for (size_t k = 0; k < 4; ++k) {
+                        const uint32_t ci = v.d[p + 4 * i + k];
+                        for (size_t r = 0; r < 3; ++r) c.rgb[k][r] = ci < colourN ? v.d[colours + 3 * ci + r] : 128;
+                    }
+                    out.crowd.push_back(c);
+                }
+            }
+            p += bytes;
+        } else if (cmd == 0x01 && (w & 0xFFFF) == 0x0101) {
+            return;  // STCYCL 1,1: the end
+        }
+    }
+}
+
 }  // namespace
 
 Geom parse(const uint8_t* data, size_t size) {
@@ -172,7 +212,9 @@ Geom parse(const uint8_t* data, size_t size) {
         m.radius = v.f32(n + 0x0C);
         m.flags = flags;
         m.group = int(v.u32(n + 0x2C)) - 1;
-        if (child != kNone) readPacket(v, size_t(child) + kBase, m, g);
+        if (child == kNone) continue;
+        if ((flags & 0x8000) && v.u32(size_t(child) + kBase) == 0x60000000u) readCrowd(v, size_t(child) + kBase, object, g);
+        else readPacket(v, size_t(child) + kBase, m, g);
     }
     return g;
 }

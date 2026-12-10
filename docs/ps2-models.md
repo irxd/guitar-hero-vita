@@ -61,6 +61,21 @@ A DMA tag (size in 16-byte units in its low 16 bits), then from +8 VIF codes, in
 Leaf flag 0x8000: quads that face the camera. The batch's positions are a masked UNPACK (0x74): 4 float UV pairs,
 4 RGBA colours, then 4 float vectors: the centre, the half width and height, two unused.
 
+## Crowd
+
+Each venue has one leaf (flag 0x8000, leaf word 0x50000000, object `Z_..._Crowd_Billboard_..`) with the whole crowd,
+20 to 495 cards that face the camera. Its packet starts with the word 0x60000000:
+
+- +0x10: f32 origin[3], scale; +0x20: u32s, the low byte the number of colours; +0x30: where the texture words are;
+- +0x40, VIF codes up to STCYCL 1,1: UNPACK V3-8, the colours (128 = 1.0); then batches: V3-32 x1 (half width x 506,
+  half height x 440, count), V3-16 unsigned positions (origin + value x scale: the card's centre [I]), V4-8 four colour
+  numbers a card (two top, two bottom corners [I]);
+- a V4-32 x1 between batches holds a TEX0: the next batch shows the next dancer (a 128 x 256 viewport each).
+
+The dancers are `<zone>_crowd_models` as on the 360 (`create_crowd_models`): skins in the zone pak (pak name = qbkey of
+`models\Real_Crowd\X.skin`), hands and animations in loose files (`models/real_crowd`, `anims/crowd`). The geometry
+has no mesh with the placeholder textures (`tex\zones\Demo\tw_billboard0N.png`) the scripts name.
+
 ## Props
 
 - A game object's `Model` is a path (`LightHousings\X\X.mdl`); the pak member's name key is qbkey of

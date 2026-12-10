@@ -142,7 +142,54 @@ static gfx::ProgramDesc cutProgramDesc() {
     return d;
 }
 
-void VenueView::setOverride(uint32_t, gfx::TextureId) {}
+void VenueView::setOverride(uint32_t, gfx::TextureId id) { cardTexture_ = id; }
+
+// The crowd's cards, far to near: upright to the screen, each with its dancer's picture.
+void VenueView::drawCrowd(const venue::CamPose& cam) {
+    if (!cardTexture_ || cards_.empty() || cardKeys_.empty()) return;
+    const venue::Vec3 fwd = venue::rotate(cam.rot, {0, 0, 1}), up = venue::rotate(cam.rot, {0, 1, 0}), right = venue::rotate(cam.rot, {-1, 0, 0});
+    cardOrder_.clear();
+    for (const Card& k : cards_) {
+        const float* c = k.c.centre;
+        const float r = std::sqrt(k.c.half[0] * k.c.half[0] + k.c.half[1] * k.c.half[1]);
+        bool in = k.c.view < cardKeys_.size();
+        for (const auto& p : planes_) in = in && p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] > -r;
+        if (!in) continue;
+        float s = 0;
+        for (size_t i = 0; i < 3; ++i) s += (c[i] - cam.pos[i]) * fwd[i];
+        if (s <= 0) continue;
+        if (k.node >= 0 && visible_ && visible_(v_->nodes[size_t(k.node)].name) == 0) continue;
+        cardOrder_.emplace_back(s, &k);
+    }
+    if (cardOrder_.empty()) return;
+    std::sort(cardOrder_.begin(), cardOrder_.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    cardVerts_.clear();
+    const float cell = 1.0f / float(cardKeys_.size());
+    for (const auto& [depthAlong, k] : cardOrder_)
+        for (int i = 0; i < 4; ++i) {  // left top, right top, left bottom, right bottom
+            const float x = (i & 1) ? 1.0f : -1.0f, y = i < 2 ? 1.0f : -1.0f;
+            Vtx o{};
+            for (size_t a = 0; a < 3; ++a) o.pos[a] = k->c.centre[a] + right[a] * x * k->c.half[0] + up[a] * y * k->c.half[1];
+            o.group = k->group;
+            o.uv[0] = (float(k->c.view) + (i & 1 ? 1.0f : 0.0f)) * cell, o.uv[1] = i < 2 ? 0.0f : 1.0f;
+            for (size_t a = 0; a < 3; ++a) o.rgba[a] = k->c.rgb[i][a];
+            o.rgba[3] = 128;
+            cardVerts_.push_back(o);
+        }
+    dev_->updateBuffer(cardVb_, 0, cardVerts_.data(), cardVerts_.size() * sizeof(Vtx));
+    gfx::DrawCall c;
+    c.program = cutProgram_;
+    c.layout = &layout();
+    c.vertices = cardVb_, c.indices = cardIb_, c.count = int(cardOrder_.size() * 6);
+    c.textures[0] = cardTexture_;
+    c.samplers[0].wrap = gfx::Wrap::Clamp;
+    c.state.depthTest = c.state.depthWrite = c.state.blend = true;
+    c.state.src = gfx::BlendFactor::SrcAlpha, c.state.dst = gfx::BlendFactor::InvSrcAlpha;
+    const MatUniforms mu{{0.3f, -1, 0, 0}};
+    c.uniforms[0] = frame_, c.uniforms[1] = {&mu, sizeof mu, 0};
+    dev_->draw(c);
+    ++stats_.drawsLastFrame;
+}
 // The beams and glows of the light housings, over the band.
 void VenueView::drawVolumes(const venue::CamPose& cam, const venue::LightShow&) {
     if (dev_) flush(flareStream_, cam);
@@ -158,6 +205,10 @@ void VenueView::shutdown() {
     if (white_) dev_->destroyTexture(white_);
     if (cutProgram_) dev_->destroyProgram(cutProgram_);
     cutProgram_ = {}, program_ = {}, vb_ = {}, ib_ = {}, white_ = {};
+    if (cardVb_) dev_->destroyBuffer(cardVb_);
+    if (cardIb_) dev_->destroyBuffer(cardIb_);
+    cardVb_ = {}, cardIb_ = {}, cardTexture_ = {};
+    cards_.clear(), cardOrder_.clear();
     for (gfx::TextureId t : textures_) dev_->destroyTexture(t);
     textures_.clear();
     for (Stream* st : {&solidStream_, &blendStream_, &flareStream_}) {
@@ -172,10 +223,11 @@ void VenueView::shutdown() {
     dev_ = nullptr;
 }
 
-bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venue& v, const std::vector<uint32_t>&, std::string& error) {
+bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venue& v, const std::vector<uint32_t>& crowd, std::string& error) {
     shutdown();
     dev_ = &dev;
     v_ = &v;
+    cardKeys_ = crowd;
     program_ = dev.createProgram(programDesc(), error);
     if (program_) cutProgram_ = dev.createProgram(cutProgramDesc(), error);
     if (!cutProgram_) return false;
@@ -303,6 +355,27 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
             }
             sprites_.push_back(std::move(d));
         }
+    }
+    for (const venue::Part& part : v.parts) {
+        if (!part.geom) continue;
+        for (const ps2geom::CrowdCard& c : part.geom->crowd) {
+            Card k{c, 0, -1};
+            if (auto n = v.nodeIndex.find(c.object); n != v.nodeIndex.end()) {
+                k.node = int(n->second);
+                for (size_t gi = 1; gi < groups_.size(); ++gi)
+                    if (groups_[gi].name == v.nodes[n->second].lightGroup) k.group = float(gi);
+            }
+            cards_.push_back(k);
+        }
+    }
+    if (!cards_.empty()) {
+        std::vector<uint16_t> ci;
+        for (size_t i = 0; i < cards_.size(); ++i)
+            for (int o : {0, 1, 2, 1, 3, 2}) ci.push_back(uint16_t(i * 4 + size_t(o)));
+        cardVb_ = dev.createBuffer(gfx::BufferKind::Vertex, cards_.size() * 4 * sizeof(Vtx), nullptr, true);
+        cardIb_ = dev.createBuffer(gfx::BufferKind::Index, ci.size() * sizeof(uint16_t), ci.data(), false);
+        SDL_Log("venue %s: %llu crowd cards, light group %s", v.zone.c_str(), static_cast<unsigned long long>(cards_.size()),
+                qbkey::names().get(cards_[0].group > 0 ? groups_[size_t(cards_[0].group)].name : 0).c_str());
     }
     buildProps();
     if (verts.empty()) {
@@ -539,13 +612,13 @@ void VenueView::draw(const venue::CamPose& cam, const std::vector<venue::LightSt
     bool solidDone = false;
     for (size_t i = 0; i < seen_.size();) {
         const Item& it = *seen_[i];
-        if (!solidDone && it.mode != Mode::Opaque) flush(solidStream_, cam), solidDone = true;
+        if (!solidDone && it.mode != Mode::Opaque) flush(solidStream_, cam), drawCrowd(cam), solidDone = true;
         uint32_t count = it.count;
         // Neighbours in the index buffer with the same state go in the same draw.
         for (++i; i < seen_.size() && seen_[i]->first == it.first + count && seen_[i]->sameState(it); ++i) count += seen_[i]->count;
         drawItem(it, vb_, size_t(it.vertexBase) * sizeof(DrawVertex), ib_, int(it.first), int(count));
     }
-    if (!solidDone) flush(solidStream_, cam);
+    if (!solidDone) flush(solidStream_, cam), drawCrowd(cam);
     flush(blendStream_, cam);
 }
 
