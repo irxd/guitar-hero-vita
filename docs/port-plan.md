@@ -591,5 +591,9 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   free; the practice walk passes (gems within 7 ms, wall clock x speed within 40 ms); the boot walk passes (no
   black frame). The freeze at song start is on the loading screen and before the 8 s intro: left (user: pause
   and quit hitches not noticed either). `save.json.bak`: made by a rename (`vita/gd04/game/save.cpp`), and taken back
-  if save.json is missing [verify on hardware]. `^` in the PS2's texts marks words to keep on one line: not
+  if save.json is missing (the rename works on hardware). `^` in the PS2's texts marks words to keep on one line: not
   drawn (`engine/src/data/font.cpp`).
+- 2026-12-10 (later): **Hardware walks for gate P3** (59.9 FPS in the songs of every mode): boot, options, vault, lose,
+  back, quick play, practice, co-op, face-off, boss battle, hub and store pass. Battle ran into its sudden death, past
+  the test's time. The career walk stops at the band name only because it types with a keyboard's Enter; the
+  boss walk goes through the same career screens. **Gate P3 is met on the numbers; moving to P4 is the user's call.**
