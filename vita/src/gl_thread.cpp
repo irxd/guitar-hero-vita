@@ -303,7 +303,19 @@ GLint gActiveUnit = 0;
 bool gActiveKnown = false;
 GLuint gBound2D[32];
 bool gBound2DKnown[32] = {};
-std::unordered_map<GLenum, bool> gCaps;  // glEnable / glDisable
+// glEnable / glDisable: the ones a draw sets (every draw sets three or four, so
+// no hash lookup); any other is always sent.
+int8_t gCaps[5] = {-1, -1, -1, -1, -1};  // -1: unknown
+int capIndex(GLenum cap) {
+    switch (cap) {
+        case GL_DEPTH_TEST: return 0;
+        case GL_BLEND: return 1;
+        case GL_CULL_FACE: return 2;
+        case GL_SCISSOR_TEST: return 3;
+        case GL_POLYGON_OFFSET_FILL: return 4;
+        default: return -1;
+    }
+}
 Last<GLenum> gDepthFunc, gBlendEquation, gCullFace, gFrontFace;
 Last<GLboolean> gDepthMask;
 Last<GLenum, GLenum> gBlendFunc;
@@ -316,7 +328,7 @@ void forgetState() {
     gProgramUniforms = nullptr;
     gProgramKnown = gActiveKnown = gVaoKnown = false;
     std::fill(std::begin(gBound2DKnown), std::end(gBound2DKnown), false);
-    gCaps.clear();
+    std::fill(std::begin(gCaps), std::end(gCaps), int8_t(-1));
     gDepthFunc.known = gBlendEquation.known = gCullFace.known = gFrontFace.known = false;
     gDepthMask.known = gBlendFunc.known = gColorMask.known = gViewport.known = gScissor.known = false;
 }
@@ -362,9 +374,10 @@ void bindTexture(GLenum target, GLuint texture) {
 
 void setCap(GLenum cap, bool on) {
     if (!direct()) {
-        const auto it = gCaps.find(cap);
-        if (skip(it != gCaps.end() && it->second == on)) return;
-        gCaps[cap] = on;
+        if (const int i = capIndex(cap); i >= 0) {
+            if (skip(gCaps[i] == int8_t(on))) return;
+            gCaps[i] = int8_t(on);
+        }
     }
     if (on) Defer<&::glEnable>::call(cap);
     else Defer<&::glDisable>::call(cap);

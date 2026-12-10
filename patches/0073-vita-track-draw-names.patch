@@ -1,0 +1,500 @@
+diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine/src/render/scene_renderer.cpp
+--- a/gd-game-01/engine/src/render/scene_renderer.cpp
++++ b/gd-game-01/engine/src/render/scene_renderer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: drawMesh by a name kept by the caller, and one set of particle quads for the same system drawn at several places.
+ // Modified by irxd on 2026-11-11: PS Vita: name lookups, mesh keys and light lists cached per draw source (no per-draw string work).
+ // Modified by irxd on 2026-11-11: PS Vita: meshes outside the view (by a bounding sphere of their vertices) are not drawn.
+ // Modified by irxd on 2026-11-11: PS Vita: a character's consecutive skinned pieces drawn as merged meshes with a bone palette.
+@@ -244,7 +245,11 @@
+ }
+ 
+ void SceneRenderer::drawMesh(const std::string& mesh, const Mat4& viewProj, const Mat4& model, const MeshOptions& opt) {
++#if defined(__vita__)
++    const SceneObject* o = opt.vitaStableName ? vitaFind(mesh) : scene_.find(mesh);
++#else
+     const SceneObject* o = scene_.find(mesh);
++#endif
+     if (!o || !o->mesh) return;
+     const DrawMesh* dm = build(mesh, opt.material.empty() ? o->mesh->mat : opt.material, opt.repeatTexture);
+     if (!dm) return;
+@@ -889,7 +894,20 @@
+     const ParticleSysObj& p = *o.particles;
+     if ((p.live.empty() && p.preserved.empty()) || !hasCamera_) return;
+     // P: the emitter's world for relative motion, else world space.
++#if defined(__vita__)
++    // Shared (vitaShareParticles): the squares without the model, which only
++    // moves them, and so goes into the matrix they are drawn with instead.
++    const auto& mm = model.m;
++    const bool shared = vitaShare_ && mm[0] == 1 && mm[1] == 0 && mm[2] == 0 && mm[4] == 0 && mm[5] == 1 && mm[6] == 0 &&
++                        mm[8] == 0 && mm[9] == 0 && mm[10] == 1;
++    VitaShared* sh = vitaShare_ ? &vitaShared_[&o] : nullptr;
++    const bool ready = shared && sh->token == vitaShare_;
++    const Mat4 place = shared ? Mat4{} : model;
++    const Mat4 drawMvp = shared ? viewProj * model : viewProj;
++    const Mat4 space = p.relativeMotion >= 1 ? place * Mat4::fromRowXfm(p.trans.world.rot, p.trans.world.pos) : place;
++#else
+     Mat4 space = p.relativeMotion >= 1 ? model * Mat4::fromRowXfm(p.trans.world.rot, p.trans.world.pos) : model;
++#endif
+     // The camera's right / up in world space (rows 0 and 2).
+     const auto& c = camera_.rot;
+ #if defined(__vita__)
+@@ -900,35 +918,44 @@
+     const SceneObject* mo = resolve(p.mat);
+     if (mo && mo->mat && mo->mat->useEnviron && env_)
+         for (int k = 0; k < 3; ++k) amb[size_t(k)] = env_->ambient[size_t(k)];
+-    const size_t most = (p.live.size() + p.preserved.size()) * 4;
+-    if (vitaQuads_.size() < most) vitaQuads_.resize(most);
+-    Vertex* out = vitaQuads_.data();
+-    const auto& m = space.m;  // column-major
+-    auto quad = [&](const std::array<float, 3>& pos, const std::array<float, 4>& color, float size) {
+-        const float h = std::max(size, 0.0f) * 0.5f;
+-        if (h <= 0) return;
+-        const float cx = m[0] * pos[0] + m[4] * pos[1] + m[8] * pos[2] + m[12];
+-        const float cy = m[1] * pos[0] + m[5] * pos[1] + m[9] * pos[2] + m[13];
+-        const float cz = m[2] * pos[0] + m[6] * pos[1] + m[10] * pos[2] + m[14];
+-        const uint8_t r = unit(color[0] * amb[0]), g = unit(color[1] * amb[1]), b = unit(color[2] * amb[2]),
+-                      a = unit(color[3]);
+-        // Camera right (row 0) and up (row 2) times h; corners (-1, 1) (1, 1) (1, -1) (-1, -1).
+-        const float rx = c[0] * h, ry = c[1] * h, rz = c[2] * h, ux = c[6] * h, uy = c[7] * h, uz = c[8] * h;
+-        const float sx[4] = {-1, 1, 1, -1}, sz[4] = {1, 1, -1, -1}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+-        for (int k = 0; k < 4; ++k, ++out) {
+-            out->x = cx + rx * sx[k] + ux * sz[k];
+-            out->y = cy + ry * sx[k] + uy * sz[k];
+-            out->z = cz + rz * sx[k] + uz * sz[k];
+-            out->u = uv[k][0], out->v = uv[k][1];
+-            out->r = r, out->g = g, out->b = b, out->a = a;
+-        }
+-    };
+-    for (const auto& q : p.live) quad(q.pos, q.color, q.size);
+-    for (const auto& q : p.preserved) quad(q.pos, q.color, q.size);
+-    const size_t quads = size_t(out - vitaQuads_.data()) / 4;
+-    if (quads == 0) return;
+-    int& mesh = particleMeshes_[o.name];
+-    renderer_.vitaQuadMesh(mesh, vitaQuads_.data(), quads);
++    int mesh = 0;
++    if (ready) {
++        if (sh->quads == 0) return;
++        mesh = sh->mesh;
++    } else {
++        const size_t most = (p.live.size() + p.preserved.size()) * 4;
++        if (vitaQuads_.size() < most) vitaQuads_.resize(most);
++        Vertex* out = vitaQuads_.data();
++        const auto& m = space.m;  // column-major
++        auto quad = [&](const std::array<float, 3>& pos, const std::array<float, 4>& color, float size) {
++            const float h = std::max(size, 0.0f) * 0.5f;
++            if (h <= 0) return;
++            const float cx = m[0] * pos[0] + m[4] * pos[1] + m[8] * pos[2] + m[12];
++            const float cy = m[1] * pos[0] + m[5] * pos[1] + m[9] * pos[2] + m[13];
++            const float cz = m[2] * pos[0] + m[6] * pos[1] + m[10] * pos[2] + m[14];
++            const uint8_t r = unit(color[0] * amb[0]), g = unit(color[1] * amb[1]), b = unit(color[2] * amb[2]),
++                          a = unit(color[3]);
++            // Camera right (row 0) and up (row 2) times h; corners (-1, 1) (1, 1) (1, -1) (-1, -1).
++            const float rx = c[0] * h, ry = c[1] * h, rz = c[2] * h, ux = c[6] * h, uy = c[7] * h, uz = c[8] * h;
++            const float sx[4] = {-1, 1, 1, -1}, sz[4] = {1, 1, -1, -1}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
++            for (int k = 0; k < 4; ++k, ++out) {
++                out->x = cx + rx * sx[k] + ux * sz[k];
++                out->y = cy + ry * sx[k] + uy * sz[k];
++                out->z = cz + rz * sx[k] + uz * sz[k];
++                out->u = uv[k][0], out->v = uv[k][1];
++                out->r = r, out->g = g, out->b = b, out->a = a;
++            }
++        };
++        for (const auto& q : p.live) quad(q.pos, q.color, q.size);
++        for (const auto& q : p.preserved) quad(q.pos, q.color, q.size);
++        const size_t quads = size_t(out - vitaQuads_.data()) / 4;
++        if (sh) sh->token = shared ? vitaShare_ : 0, sh->quads = quads;
++        if (quads == 0) return;
++        int& own = particleMeshes_[o.name];
++        renderer_.vitaQuadMesh(own, vitaQuads_.data(), quads);
++        mesh = own;
++        if (sh) sh->mesh = own;
++    }
+ #else
+     std::vector<Vertex> verts;
+     std::vector<uint32_t> idx;
+@@ -987,7 +1014,11 @@
+     } else {
+         st.blend = Blend::AddAlpha;
+     }
++#if defined(__vita__)
++    renderer_.drawMesh(mesh, drawMvp.m.data(), st);
++#else
+     renderer_.drawMesh(mesh, viewProj.m.data(), st);
++#endif
+ }
+ 
+ void SceneRenderer::drawFlare(const SceneObject& o, const Mat4& viewProj, const Mat4& model) {
+diff --git a/gd-game-01/engine/src/render/scene_renderer.h b/gd-game-01/engine/src/render/scene_renderer.h
+--- a/gd-game-01/engine/src/render/scene_renderer.h
++++ b/gd-game-01/engine/src/render/scene_renderer.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: drawMesh by a name kept by the caller, and one set of particle quads for the same system drawn at several places.
+ // Modified by irxd on 2026-11-11: PS Vita: name lookups, mesh keys and light lists cached per draw source (no per-draw string work).
+ // Modified by irxd on 2026-11-11: PS Vita: meshes outside the view (by a bounding sphere of their vertices) are not drawn.
+ // Modified by irxd on 2026-11-11: PS Vita: a character's consecutive skinned pieces drawn as merged meshes with a bone palette.
+@@ -45,6 +46,9 @@
+         int texture = 0;  // replaces the stage-0 texture when set
+         int geometry = 0;  // draws this renderer mesh (dynamicMesh) with the mesh's material
+         bool smoothEdges = false;  // a blended material draws without its alpha cutout (soft edges)
++#if defined(__vita__)
++        bool vitaStableName = false;  // the mesh name's string outlives the call: looked up once
++#endif
+     };
+     // Draws one mesh with options (used for gameplay elements).
+     void drawMesh(const std::string& mesh, const Mat4& viewProj, const Mat4& model, const MeshOptions& options);
+@@ -150,6 +154,11 @@
+     MatObj* ownMaterial(const std::string& mesh);
+     // The camera's world transform, for billboard constraints (rows right, forward, up).
+     void setCamera(const Xfm& camera) { camera_ = camera, hasCamera_ = true; }
++#if defined(__vita__)
++    // Between on and off, particle systems do not change: one drawn at several
++    // places (a hit effect on each fret) builds and uploads its squares once.
++    void vitaShareParticles(bool on) { vitaShare_ = on ? ++vitaShareToken_ : 0; }
++#endif
+     // Views not drawn when reached through another view (drawn separately later).
+     void skipView(const std::string& view) { skipped_.push_back(view); }
+     // Every mesh draws with this material instead of its own while set (a
+@@ -274,6 +283,15 @@
+     // drawParticles' quads, reused from system to system and frame to frame
+     // (only grown: the normal and bone weight fields stay zero).
+     std::vector<Vertex> vitaQuads_;
++    // vitaShareParticles: the running token (0: off) and, per system, the
++    // token its uploaded squares (around the origin: no model) belong to.
++    struct VitaShared {
++        uint32_t token = 0;
++        size_t quads = 0;
++        int mesh = 0;
++    };
++    uint32_t vitaShare_ = 0, vitaShareToken_ = 0;
++    std::unordered_map<const SceneObject*, VitaShared> vitaShared_;
+     // lightingFor's last result, reused for the next piece with the same
+     // material and environ during one top-level draw (lights do not move
+     // within it); any other lightingFor call drops it.
+diff --git a/gd-game-01/engine/src/render/track_renderer.cpp b/gd-game-01/engine/src/render/track_renderer.cpp
+--- a/gd-game-01/engine/src/render/track_renderer.cpp
++++ b/gd-game-01/engine/src/render/track_renderer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the notes' and fret buttons' names kept (no string work per draw), and the hit effects' particles built once for every fret.
+ // Modified by irxd on 2026-12-10: PS Vita: straight sustain tails built from three rows, and the fret buttons' animation set once when they share a pose.
+ // Modified by irxd on 2026-11-10: PS Vita: no track_fade screen grab (draw).
+ #include "render/track_renderer.h"
+@@ -11,6 +12,9 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstring>
++#if defined(__vita__)
++#include <unordered_map>
++#endif
+ #include <functional>
+ 
+ #include "data/bitmap.h"
+@@ -38,6 +42,51 @@
+     return m;
+ }
+ 
++#if defined(__vita__)
++// PS Vita: every name the highway draws with, made once. SceneRenderer caches
++// what a name stands for by its string's address (vitaFind, build), so a name
++// built for each draw was looked up with string work each time, and a busy
++// chart draws over a hundred pieces. A mesh drawn with several materials has
++// a string for each.
++struct TrackNames {
++    std::string top[5], topStar[5], star[5], gem[5];
++    std::string topBlack = "top_black.mesh", topBlue = "top_blue.mesh", topStarBlack = "top_star_black.mesh";
++    std::string bonus = "gem_bonus.mesh", bonus2 = "gem_bonus2.mesh", gem2 = "gem2.mesh", miss = "gem_miss.mesh";
++    std::string starBase = "star_base.mesh", starMiss = "star_miss.mesh", star2 = "star2.mesh";
++    std::string barLine = "bar_line.mesh", shadow = "smasher shadow.mesh";
++    std::string tail[7], tailMat[7];  // the five colours, missed, Star Power
++    std::string smasher[6], rim[5];
++    SceneRenderer::MeshOptions named, smasherOpt[6], rimOpt[5];
++    TrackNames() {
++        named.vitaStableName = true;
++        for (auto& s : tail) s = "tail02.mesh";
++        for (auto& s : smasher) s = "gem_smasher.mesh";
++        for (auto& s : rim) s = "smasher_rim.mesh";
++        for (auto& o : smasherOpt) o = named;
++        for (auto& o : rimOpt) o = named;
++        for (size_t f = 0; f < 5; ++f) {
++            const std::string c = kColors[f];
++            top[f] = "top_" + c + ".mesh", topStar[f] = "top_star_" + c + ".mesh";
++            star[f] = "star_" + c + ".mesh", gem[f] = "gem_" + c + ".mesh";
++            tailMat[f] = "tail_" + c + ".mat";
++            smasherOpt[f].material = "gem_smasher_" + c + ".mat";
++            rimOpt[f].material = "now_ring_" + c + ".mat";
++        }
++        smasherOpt[5].material = "gem_smasher.mat";  // not held
++        tailMat[5] = "tail_miss.mat", tailMat[6] = "tail_bonus.mat";
++    }
++};
++const TrackNames& names() {
++    static const TrackNames n;
++    return n;
++}
++// A view's name (always a literal) as a string that stays.
++const std::string& viewName(const char* view) {
++    static std::unordered_map<const char*, std::string> kept;
++    return kept.try_emplace(view, view).first->second;
++}
++#endif
++
+ }  // namespace
+ 
+ // A lane's x on the track: mirrored with Lefty Flip (FUN_00163828: 4 - lane).
+@@ -349,7 +398,12 @@
+     for (const BeatLine& b : song.beats) {
+         float y = yAt(b.ms);
+         if (y < kRemoveY || y > kHorizonY) continue;
++#if defined(__vita__)
++        local.vitaStableName = true;
++        sr_->drawMesh(names().barLine, vp, translate(0, y, 0), local);
++#else
+         sr_->drawMesh("bar_line.mesh", vp, translate(0, y, 0), local);
++#endif
+     }
+ 
+     // Notes, far to near.
+@@ -402,7 +456,11 @@
+ 
+     // Star gems spin (FUN_001609b0): star.tnm at now * 0.03, MinMaxLoop 0..100 (3.33 s a turn).
+     anims_->setFrame("star.tnm", nowMs * 0.03f);
++#if defined(__vita__)
++    anims_->vitaUpdateMoved();
++#else
+     anims_->updateTransforms();
++#endif
+     for (auto vi = visible.rbegin(); vi != visible.rend(); ++vi) {
+         int i = *vi;
+         const Gem& g = gems[i];
+@@ -426,6 +484,9 @@
+         for (int f = 0; f < 5; ++f) {
+             if (!(g.frets & (1u << f))) continue;
+             std::string c = kColors[f];
++#if defined(__vita__)
++            const TrackNames& n = names();
++#endif
+ 
+             // Tails: coloured (also for star phrases), bonus during Star Power, and grey
+             // once missed or released early (the rest stays on the track).
+@@ -438,7 +499,13 @@
+                 if (y1 > y0 && !(released && endY <= 0)) {
+                     Opt tail;
+                     tail.useWorld = false;
++#if defined(__vita__)
++                    tail.vitaStableName = true;
++                    const size_t kind = missed || released ? 5 : bonus ? 6 : size_t(f);
++                    tail.material = n.tailMat[kind];
++#else
+                     tail.material = missed || released ? "tail_miss.mat" : bonus ? "tail_bonus.mat" : "tail_" + c + ".mat";
++#endif
+                     // The tail builder (FUN_001633d8) writes the mat colour into the vertex
+                     // colours, which these vert_amb mats then use; a whammied star
+                     // sustain lerps it toward tail_star's blue by the ramp g.
+@@ -452,7 +519,11 @@
+                     std::copy_n(col, 4, tail.tint);
+                     float maxS = 1;
+                     tail.geometry = tailStrip(laneX(f), y0, y1, sustaining, maxS);
++#if defined(__vita__)
++                    sr_->drawMesh(n.tail[kind], vp, Mat4{}, tail);
++#else
+                     sr_->drawMesh("tail02.mesh", vp, Mat4{}, tail);
++#endif
+                     // The glow line (RndLine at z 0.16, FUN_001609b0): a tight cyan core on
+                     // unplayed star tails; while sustaining, 1.5 w wide in the fret / star /
+                     // bonus glow colour, w easing 0.2 a poll toward (max s - 1) / 2 + 1.
+@@ -488,6 +559,22 @@
+             // Layers (docs/render_gems_dof.md §2.1): top, body, then the spec slot,
+             // an additive texgen-5 env-map highlight (gem2; gem_bonus2's moving streak
+             // in Star Power) that stays on a missed gem.
++#if defined(__vita__)
++            if (bonus && !missed) {  // the same draws as below, by kept names
++                sr_->drawMesh(hopoLook ? n.topBlue : n.topBlack, vp, at, n.named);
++                sr_->drawMesh(n.bonus, vp, at, n.named);
++                sr_->drawMesh(n.bonus2, vp, at, n.named);
++            } else if (star) {
++                sr_->drawMesh(hopoLook ? n.topStar[f] : n.topStarBlack, vp, starAt, n.named);
++                sr_->drawMesh(n.starBase, vp, starAt, n.named);
++                sr_->drawMesh(missed ? n.starMiss : n.star[f], vp, starAt, n.named);
++                sr_->drawMesh(n.star2, vp, starAt, n.named);
++            } else {
++                sr_->drawMesh(hopoLook ? n.top[f] : n.topBlack, vp, at, n.named);
++                sr_->drawMesh(missed ? n.miss : n.gem[f], vp, at, n.named);
++                sr_->drawMesh(bonus ? n.bonus2 : n.gem2, vp, at, n.named);
++            }
++#else
+             if (bonus && !missed) {
+                 sr_->drawMesh(hopoLook ? "top_blue.mesh" : "top_black.mesh", vp, at, {});
+                 sr_->drawMesh("gem_bonus.mesh", vp, at, {});
+@@ -504,6 +591,7 @@
+                 sr_->drawMesh(missed ? "gem_miss.mesh" : "gem_" + c + ".mesh", vp, at, {});
+                 sr_->drawMesh(bonus ? "gem_bonus2.mesh" : "gem2.mesh", vp, at, {});
+             }
++#endif
+         }
+     }
+ 
+@@ -579,7 +667,7 @@
+         if (!posedAnim || std::strcmp(posedAnim, anim) != 0 || posedFrame != frame) {
+             posedAnim = anim, posedFrame = frame;
+             anims_->setFrame(anim, frame);
+-            anims_->updateTransforms();
++            anims_->vitaUpdateMoved();
+         }
+ #else
+         if (popFrame < 6) anims_->setFrame("gem_smasher.tnm", popFrame);
+@@ -588,6 +676,13 @@
+         anims_->updateTransforms();
+ #endif
+         Mat4 at = translate(laneX(f), 0, 0);
++#if defined(__vita__)
++        const TrackNames& n = names();
++        sr_->drawMesh(n.shadow, vp, at, n.named);
++        const int look = held ? f : 5;
++        sr_->drawMesh(n.smasher[look], vp, at, n.smasherOpt[look]);
++        sr_->drawMesh(n.rim[f], vp, at, n.rimOpt[f]);
++#else
+         sr_->drawMesh("smasher shadow.mesh", vp, at, {});
+         Opt smasher;
+         smasher.material = held ? std::string("gem_smasher_") + kColors[f] + ".mat" : "gem_smasher.mat";
+@@ -595,15 +690,28 @@
+         Opt ring;
+         ring.material = std::string("now_ring_") + kColors[f] + ".mat";  // GemSmasher ctor: always the slot's ring
+         sr_->drawMesh("smasher_rim.mesh", vp, at, ring);
++#endif
+     }
+ 
+     // Hit effects (FUN_00164870 poll): the lane proxies run their source at
+     // 0.03 * (now - hit) frames and draw it at the lane (docs/hit_fx.md §2).
+     // The burning sustain ended or was released: everything stops (FUN_00164c50).
+     if (burnGem_ >= 0 && player.sustainGem() != burnGem_) stopHitEffects();
++#if defined(__vita__)
++    auto lanes = [&](const char* source, uint32_t mask, float t0, bool fan) {
++        const std::string& view = viewName(source);
++        anims_->setFrame(view, (nowMs - t0) * 0.03f);
++        anims_->vitaUpdateMoved();
++        sr_->vitaShareParticles(true);
++        struct Off {
++            SceneRenderer& sr;
++            ~Off() { sr.vitaShareParticles(false); }
++        } off{*sr_};
++#else
+     auto lanes = [&](const char* view, uint32_t mask, float t0, bool fan) {
+         anims_->setFrame(view, (nowMs - t0) * 0.03f);
+         anims_->updateTransforms();
++#endif
+         for (int f = 0; f < 5; ++f) {
+             if (!(mask & (1u << f))) continue;
+             Mat4 at = translate(laneX(f), 0, 0);
+diff --git a/gd-game-01/engine/src/scene/anim.cpp b/gd-game-01/engine/src/scene/anim.cpp
+--- a/gd-game-01/engine/src/scene/anim.cpp
++++ b/gd-game-01/engine/src/scene/anim.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: vitaUpdateMoved (only the objects moved since the last update).
+ // Modified by irxd on 2026-11-11: PS Vita: parent indices resolved once instead of by name on every transform update.
+ // Modified by irxd on 2026-12-08: PS Vita: each animated object's children, filters, key owner and target resolved once (no name lookups per frame).
+ #include "scene/anim.h"
+@@ -122,6 +123,9 @@
+     };
+     for (const auto& [name, v] : all) visit(name);
+     dirty_.assign(order_.size(), 0);
++#if defined(__vita__)
++    vitaFresh_.assign(order_.size(), 0);
++#endif
+     for (const std::string& name : owned) {
+         Transformable& t = *all[name].first->transformable();
+         t.local = Xfm{};
+@@ -261,7 +265,12 @@
+ 
+ void AnimPlayer::markMoved(const std::string& name) {
+     find(name);  // builds the node index
+-    if (auto it = nodeIndex_.find(name); it != nodeIndex_.end()) dirty_[it->second] = 1;
++    if (auto it = nodeIndex_.find(name); it != nodeIndex_.end()) {
++        dirty_[it->second] = 1;
++#if defined(__vita__)
++        vitaFresh_[it->second] = 1, vitaAnyFresh_ = true;
++#endif
++    }
+ }
+ 
+ void AnimPlayer::unhook(const std::string& anim) {
+@@ -355,7 +364,7 @@
+         if (!t) return;
+         evalTrans(*keys, frame, blend, t->local, false);
+ #if defined(__vita__)
+-        if (vr.node != SIZE_MAX) dirty_[vr.node] = 1;
++        if (vr.node != SIZE_MAX) dirty_[vr.node] = vitaFresh_[vr.node] = 1, vitaAnyFresh_ = true;
+ #else
+         if (auto it = nodeIndex_.find(target->name); it != nodeIndex_.end()) dirty_[it->second] = 1;
+ #endif
+@@ -499,8 +508,30 @@
+     // Moved objects stay dirty: their parents' worlds were rebuilt from the
+     // locals, so keep recomputing them (and their subtrees) every frame.
+     updateAttached();
++#if defined(__vita__)
++    std::fill(vitaFresh_.begin(), vitaFresh_.end(), 0);
++    vitaAnyFresh_ = false;
++#endif
+ }
+ 
++#if defined(__vita__)
++void AnimPlayer::vitaUpdateMoved() {
++    if (!vitaAnyFresh_ && attached_.empty()) return;
++    for (size_t i = 0; i < order_.size(); ++i) {
++        const size_t parent = vitaParent_[i];
++        const bool hasParent = parent < order_.size();
++        if (hasParent && vitaFresh_[parent]) vitaFresh_[i] = 1;
++        if (!vitaFresh_[i]) continue;
++        dirty_[i] = 1;
++        Transformable& t = *order_[i].obj->transformable();
++        t.world = compose(t.local, hasParent ? order_[parent].obj->transformable()->world : order_[i].parentWorld0);
++    }
++    std::fill(vitaFresh_.begin(), vitaFresh_.end(), 0);
++    vitaAnyFresh_ = false;
++    updateAttached();
++}
++#endif
++
+ void AnimPlayer::updateAttached() {
+     for (auto [child, parent] : attached_)
+         child->transformable()->world = compose(child->transformable()->local, parent->transformable()->world);
+diff --git a/gd-game-01/engine/src/scene/anim.h b/gd-game-01/engine/src/scene/anim.h
+--- a/gd-game-01/engine/src/scene/anim.h
++++ b/gd-game-01/engine/src/scene/anim.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: vitaUpdateMoved (only the objects moved since the last update).
+ // Modified by irxd on 2026-11-11: PS Vita: parent indices resolved once instead of by name on every transform update.
+ // Modified by irxd on 2026-12-08: PS Vita: each animated object's children, filters, key owner and target resolved once (no name lookups per frame).
+ #pragma once
+@@ -50,6 +51,12 @@
+     void updateTransforms();
+     // Marks an object whose transform the caller changed, for updateTransforms.
+     void markMoved(const std::string& name);
++#if defined(__vita__)
++    // updateTransforms for the objects SetFrame moved since the last update
++    // (and what is below them): the same result, as long as nothing but this
++    // player writes their transforms in between (the highway).
++    void vitaUpdateMoved();
++#endif
+     // Recomputes only the attached objects (after their parents moved).
+     void updateAttached();
+ 
+@@ -95,5 +102,9 @@
+     VitaResolved& vitaResolve(SceneObject& o);
+ #endif
+     std::vector<char> dirty_;
++#if defined(__vita__)
++    std::vector<char> vitaFresh_;  // moved since the last update
++    bool vitaAnyFresh_ = false;
++#endif
+     std::vector<std::pair<SceneObject*, SceneObject*>> attached_;  // child, parent
+ };
