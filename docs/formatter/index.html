@@ -105,6 +105,11 @@
       <span class="label">Background videos<small id="out-spec"></small></span><span class="meta">video_vita.mp4</span>
     </div>
     <label class="row">
+      <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+      <span class="label">Mix audio tracks<small id="mix-note"></small></span>
+      <span class="switch"><input id="mix" type="checkbox" role="switch"><span></span></span>
+    </label>
+    <label class="row">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v3M12 9v2M12 13v2"/><rect x="10.5" y="15" width="3" height="3" rx=".5"/></svg>
       <span class="label">Download as zip<small id="zip-note"></small></span>
       <span class="switch"><input id="zip" type="checkbox" role="switch"><span></span></span>
@@ -121,6 +126,7 @@
     <div class="msg">
       <p style="color:var(--text)">Copy the <code>songs</code> folder to <code>ux0:data/ghvita/</code> on your Vita<span> (unzip it first if you downloaded the zip)</span>, merging it with the songs already there.</p>
       <p>Songs with a <code>video_vita.mp4</code> play it behind the notes instead of the stage. The original video is left out: the Vita does not use it. A <code>.sng</code> with a video comes out as a song folder; one without is copied as it is.</p>
+      <p>With <em>Mix audio tracks</em> on, a mixed song is always a song folder. If that song is already on your Vita, delete it there first: its old audio tracks would play on top of the mix.</p>
       <p>Then start the game: Quick Play, the song list, then the yellow fret for Custom Songs.</p>
     </div>
   </section>

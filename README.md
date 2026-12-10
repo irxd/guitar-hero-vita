@@ -100,6 +100,11 @@ with the **[song formatter](https://irxd.github.io/guitar-hero-vita/formatter/)*
 Edge on a PC; it runs in your browser and uploads nothing). It adds a small `video_vita.mp4`. A
 `.sng` with a video comes out as a song folder.
 
+Songs with many audio tracks (optional): the formatter's **Mix audio tracks** switch, off by default,
+turns a song's 3 or more tracks into two, the guitar and everything else, so the Vita has less to
+decode. Such songs play without it too. If the song is already on your Vita, delete it there before
+copying the mixed one.
+
 What plays behind the notes, the first that applies:
 
 1. Performance Mode set to Notes Only: nothing (black).

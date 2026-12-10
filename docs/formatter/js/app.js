@@ -2,9 +2,11 @@
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 //
 // The song formatter page: pick or drop Clone Hero song folders, convert
-// their background videos for the PS Vita port, save a zip or a folder.
+// their background videos for the PS Vita port (and, when asked to, mix their
+// audio tracks), save a zip or a folder.
 import { findSongs, inspectPackages, keptFiles, droppedFiles, pickedFiles, OUT_VIDEO } from './songs.js';
 import { sngFile, sngIni } from './sng.js';
+import { mixStems, playedStems, isStem, audioEncodeAvailable, MIX_FROM } from './audio.js';
 import { convertVideo, webCodecsAvailable, OUT } from './video.js';
 import { ZipWriter } from './zip.js';
 
@@ -13,6 +15,8 @@ const canPickFolder = 'showDirectoryPicker' in window;
 const state = { songs: [], busy: false, done: false, abort: null };
 const mb = (n) => (n < 10485760 ? (n / 1048576).toFixed(1) : Math.round(n / 1048576)) + ' MB';
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+const willMix = (s) => $('#mix').checked && s.tracks >= MIX_FROM;
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
 function init() {
@@ -28,6 +32,8 @@ function init() {
   });
   $('#go').addEventListener('click', () => (state.busy ? state.abort?.abort() : run()));
   $('#zip').addEventListener('change', render);
+  $('#mix').addEventListener('change', render);
+  if (!audioEncodeAvailable()) { $('#mix').checked = false; $('#mix').disabled = true; }
   if (!canPickFolder) { $('#zip').checked = true; $('#zip').disabled = true; }
   if (!webCodecsAvailable()) showError('This browser cannot convert video (no WebCodecs). Use Chrome or Edge on a PC.');
   render();
@@ -38,7 +44,11 @@ async function setFiles(files) {
   state.done = false;
   state.songs = findSongs(files);
   await inspectPackages(state.songs);
-  for (const s of state.songs) s.status = s.skip ? 'skip' : s.video ? 'todo' : 'copy';
+  for (const s of state.songs) {
+    s.status = s.skip ? 'skip' : s.video ? 'todo' : 'copy';
+    s.tracks = playedStems((s.pkg ? s.pkg.files : s.files).map((f) => f.name)).length;
+    s.audioBytes = s.pkg ? sum(s.pkg.files.filter((f) => isStem(f.name)), (f) => f.size) : sum(s.files.filter((f) => isStem(f.name)), (f) => f.file.size);
+  }
   if (!state.songs.length) showError('No songs found: a song folder holds a song.ini, a notes.chart or notes.mid and its audio; or drop .sng packages.');
   render();
 }
@@ -46,6 +56,7 @@ async function setFiles(files) {
 function render() {
   const songs = state.songs.filter((s) => !s.skip);
   const videos = songs.filter((s) => s.video);
+  const mixes = songs.filter(willMix);
   $('#pick-note').textContent = songs.length
     ? `${songs.length} song${songs.length > 1 ? 's' : ''}, ${videos.length} with a background video`
     : 'A song folder, or a folder of song folders and .sng files';
@@ -53,11 +64,16 @@ function render() {
   const list = $('#list');
   list.hidden = !state.songs.length;
   list.innerHTML = state.songs.slice(0, 200).map((s) => {
-    const what = s.skip ? 'skipped' : s.video ? statusText(s) : s.sng ? 'package, copied' : 'no video, copied';
+    const what = s.skip ? 'skipped' : s.video || willMix(s) || s.mixed ? statusText(s) : s.sng ? 'package, copied' : 'no video, copied';
     const issues = s.issues.length ? `<small class="warn">${esc(s.issues.join('; '))}</small>` : '';
     return `<div class="item ${s.status}"><span class="label">${esc(s.dir || s.name)}${issues}</span><span class="meta">${esc(what)}</span></div>`;
   }).join('') + (state.songs.length > 200 ? `<div class="item"><span class="label">… and ${state.songs.length - 200} more</span></div>` : '');
   $('#zip-note').textContent = $('#zip').checked ? 'songs.zip, to unzip on the PC' : 'Off: saved straight into a folder you pick';
+  const many = songs.filter((s) => s.tracks >= MIX_FROM).length;
+  $('#mix-note').textContent = !audioEncodeAvailable() ? 'This browser cannot: use Chrome or Edge'
+    : !$('#mix').checked ? 'Optional. Off: every audio track kept as it is'
+    : `Songs with ${MIX_FROM} or more tracks become two, guitar and the rest` + (songs.length ? ` (${many} song${many === 1 ? '' : 's'})` : '');
+  $('#mix').disabled = state.busy || !audioEncodeAvailable();
   const go = $('#go');
   go.disabled = !state.busy && (!songs.length || !webCodecsAvailable());
   go.querySelector('span').textContent = state.busy ? 'Stop' : 'Format';
@@ -65,15 +81,16 @@ function render() {
     $('#status').textContent = state.done ? 'Done' : songs.length ? 'Ready' : 'Choose your songs';
     $('#status-sub').textContent = state.done ? 'See below for where they go'
       : songs.length ? `${videos.length} video${videos.length === 1 ? '' : 's'} to convert, about as many minutes as the songs at most`
+        + (mixes.length ? `; ${mixes.length} song${mixes.length === 1 ? '' : 's'} to mix` : '')
       : 'Drop folders here, or choose a folder';
   }
   $('#done').hidden = !state.done;
 }
 
 function statusText(s) {
-  if (s.status === 'todo') return mb(s.video.file.size) + ' video';
+  if (s.status === 'todo' || s.status === 'copy') return [s.video && mb(s.video.file.size) + ' video', willMix(s) && `${s.tracks} audio tracks to mix`].filter(Boolean).join(', ');
   if (s.status === 'busy') return Math.round((s.progress || 0) * 100) + '%';
-  if (s.status === 'ok') return `${s.out.width}x${s.out.height}, ${mb(s.out.blob.size)}`;
+  if (s.status === 'ok') return [s.out && `${s.out.width}x${s.out.height}, ${mb(s.out.blob.size)}`, s.mixed && 'audio mixed'].filter(Boolean).join(', ');
   if (s.status === 'error') return 'failed';
   return '';
 }
@@ -90,7 +107,8 @@ async function run() {
   state.abort = new AbortController();
   const zip = toZip ? new ZipWriter() : null;
   const songs = state.songs.filter((s) => !s.skip);
-  const total = songs.reduce((n, s) => n + (s.video ? s.video.file.size : 0) + 1, 0);
+  const weightOf = (s) => (s.video ? s.video.file.size : 0) + (willMix(s) ? s.audioBytes : 0) + 1;
+  const total = sum(songs, weightOf);
   let doneBytes = 0;
   const bar = $('#bar');
   bar.hidden = false;
@@ -99,12 +117,14 @@ async function run() {
     for (const [n, song] of songs.entries()) {
       $('#status').textContent = `Song ${n + 1} of ${songs.length}`;
       $('#status-sub').textContent = song.name;
-      const weight = (song.video ? song.video.file.size : 0) + 1;
-      // A package with a video is unpacked into a folder (the Vita plays
-      // video_vita.mp4 from folders only); one without is copied as it is.
+      const weight = weightOf(song);
+      const mixing = willMix(song);
+      song.mixed = false;
+      // A package with a video or tracks to mix is unpacked into a folder (the
+      // Vita plays video_vita.mp4 from folders only); any other is copied as it is.
       let files;
       let dir = 'songs/' + (song.dir || song.name);
-      if (song.sng && !song.video) {
+      if (song.sng && !song.video && !mixing) {
         files = null;
         const path = 'songs/' + song.dir;
         if (zip) await zip.add(path, song.sng);
@@ -119,6 +139,26 @@ async function run() {
       } else {
         files = keptFiles(song).map((f) => ({ name: f.name, blob: f.file }));
       }
+      if (mixing) {
+        song.status = 'busy';
+        try {
+          const mixed = await mixStems(files, {
+            signal: state.abort.signal,
+            onProgress: (f) => {
+              song.progress = f;
+              setBar((doneBytes + song.audioBytes * f) / total);
+              $('#status-sub').textContent = `${song.name}: audio ${Math.round(f * 100)}%`;
+              renderItem(song);
+            },
+          });
+          if (mixed) files = mixed, song.mixed = true;
+          song.status = 'ok';
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          song.status = 'error';
+          song.issues.push('audio: ' + e.message + ' (its tracks are kept as they are)');
+        }
+      }
       if (song.video) {
         song.status = 'busy';
         const t0 = performance.now();
@@ -128,7 +168,7 @@ async function run() {
             signal: state.abort.signal,
             onProgress: (f) => {
               song.progress = f;
-              setBar((doneBytes + weight * f) / total);
+              setBar((doneBytes + weight - song.video.file.size * (1 - f)) / total);
               const el = performance.now() - t0;
               $('#status-sub').textContent = `${song.name}: video ${Math.round(f * 100)}%` + (f > 0.05 ? `, ${mmss((el / f - el) / 1000)} left` : '');
               renderItem(song);
@@ -142,6 +182,7 @@ async function run() {
         }
       }
       if (files && song.out) files.push({ name: OUT_VIDEO, blob: song.out.blob });
+      if (files && root) await checkTarget(root, dir, files);
       for (const f of files || []) {
         if (zip) await zip.add(dir + '/' + f.name, f.blob);
         else await writeFile(root, dir + '/' + f.name, f.blob);
@@ -164,6 +205,17 @@ async function run() {
 }
 
 function renderItem() { render(); }
+
+// A folder written into may hold the song's other audio tracks already (kept
+// apart before and mixed now, or the other way round): the Vita would play both.
+async function checkTarget(root, path, files) {
+  let dir = root;
+  try { for (const p of path.split('/')) dir = await dir.getDirectoryHandle(p); } catch { return; }  // not there yet
+  const ours = new Set(files.map((f) => f.name.toLowerCase()));
+  for await (const [name, h] of dir.entries())
+    if (h.kind === 'file' && isStem(name) && !ours.has(name.toLowerCase()))
+      throw new Error(`"${path}" in that folder already has other audio (${name}). Choose an empty folder.`);
+}
 
 async function writeFile(root, path, blob) {
   const parts = path.split('/');
