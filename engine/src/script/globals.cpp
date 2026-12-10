@@ -47,6 +47,9 @@ void fixMenuLayout(Globals& g) {
     // The warning popups' box behind two choices (quit song, ...): 60 units below its words here.
     // The one-choice popups' offset puts it on them.
     movePair(g, qbkey::key("create_popup_warning_menu"), 0.0f, 32.0f, 0.0f, -28.0f);
+    // The quit menu's SONG ENDED: the script gives its place in the badge, (643, 212), and then
+    // (0, -10) over it, meant to move it from there: drawn at the screen's corner instead.
+    movePair(g, qbkey::key("create_song_ended_menu"), 0.0f, -10.0f, 643.0f, 202.0f);
 #if defined(__vita__)
     const bool padGlyphs = true;  // as data/font.cpp
 #else

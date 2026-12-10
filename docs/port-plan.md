@@ -583,3 +583,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
     worker too (hardware, same song): the intro's 57 ms hitch is 24 ms, no more than 2 late pictures in 5 s; a
     play with missed notes is still to be measured. Memory log: GH3VITA_MEMLOG=1.
   - Left: 20-100 ms at the pause menu and the song's start and end (scripts).
+- 2026-12-10 (later): The user's own play (*Paint It Black*, Medium): no picture dropped in the song (300 in every
+  5 s), 0-4 of them 22-27 ms late in the second half (scripts; not traced yet). Quitting still hitches (163 ms).
+- 2026-12-10 (later): The quit menu's SONG ENDED was drawn off the top left corner: `create_song_ended_menu` gives
+  its position twice and the second wins; set to their sum (`fixMenuLayout`), in the red badge. PC screenshot.
