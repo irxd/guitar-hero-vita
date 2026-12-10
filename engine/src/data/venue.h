@@ -82,11 +82,18 @@ struct Part {
     int dict = -1;
 };
 
+// PS2: a prop's model (.mdl, a light housing): geometry around its own origin, and the .stex before it.
+struct Model {
+    std::shared_ptr<const ps2geom::Geom> geom;
+    uint32_t pakName = 0, stex = 0;  // keys of the .mdl and .stex members
+};
+
 struct Venue {
     std::string zone;     // "z_dive"
     uint32_t zoneKey = 0;
     std::vector<Part> parts;  // <zone>.scn, then <zone>_gfx.scn
     std::vector<Node> nodes;
+    std::vector<Model> models;
     std::vector<Light> lights;
     std::vector<qb::File> files;  // the zone's QB files (scripts, cameras, snapshots)
 

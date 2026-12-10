@@ -191,8 +191,8 @@ std::unique_ptr<Venue> load(const Disc& disc, const std::string& zone) {
     const Pak& pak = *pakPtr;
     for (const PakEntry& e : pak.entries()) {
         auto [p, size] = pak.data(e);
-        // PS2: .nqb nodes, .mqb cameras and snapshots, .sqb loader scripts.
-        if (e.type == K(".qb") || e.type == K(".nqb") || e.type == K(".mqb")) v->files.push_back(qb::decode(p, size));
+        // PS2: .nqb nodes, .mqb cameras and snapshots, .sqb scripts and the light show's mapping.
+        if (e.type == K(".qb") || e.type == K(".nqb") || e.type == K(".mqb") || e.type == K(".sqb")) v->files.push_back(qb::decode(p, size));
     }
     for (const char* extra : {"_cameras", "_snp"}) {
         const std::string xp = "DATA/COMPRESSED/ZONES/" + zone + extra + ".pak.xen";
@@ -212,8 +212,14 @@ std::unique_ptr<Venue> load(const Disc& disc, const std::string& zone) {
             if (!vals.empty() && vals[0].st && vals[0].st->find(K("name")) && vals[0].st->find(K("pos")) && vals[0].st->find(K("angles"))) readNodes(*v, *s.value.arr);
         }
     int dict = -1;
+    uint32_t stex = 0;
     for (const PakEntry& e : pak.entries()) {
         if (e.type == K(".tex")) ++dict;
+        if (e.type == K(".stex")) stex = e.pakName;
+        if (e.type == K(".mdl")) {
+            auto [mp, msize] = pak.data(e);
+            v->models.push_back({std::make_shared<ps2geom::Geom>(ps2geom::parse(mp, msize)), e.pakName, stex});
+        }
         if (e.type != K(".geom")) continue;
         auto [p, size] = pak.data(e);
         Part part;

@@ -606,3 +606,7 @@ Each gate is a go / no-go. Measured numbers go in the log below.
     they should [verify]), moving objects, light beams and projectors, shadows.
   - Build gotcha: adding a header that replaces one of gd04's needs `ninja clean` in the build folders; ninja does
     not see that the include now finds another file, and the old objects crash.
+- 2026-12-10 (later): **The venues' light show** (`docs/ps2-models.md` "Lighting"): light group colours, light housings
+  with their glows and beams, the spots on the floor, sprites, moving objects, particle textures (the zone paks'
+  `.pimg`). Fixed on the way: level objects were drawn at the origin instead of at their node; the z_hell puppet
+  scripts hung the load. PC: all eight venues run, 56-155 draws a frame without the band. Hardware: not measured yet.

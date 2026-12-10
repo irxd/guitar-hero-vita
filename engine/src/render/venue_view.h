@@ -15,6 +15,7 @@
 #include "data/venue.h"
 #include "render/device.h"
 #include "render/gh3_shader.h"
+#include "render/rmath.h"
 #include "render/venue_camera.h"
 #include "render/venue_lights.h"
 
@@ -95,7 +96,26 @@ public:
     };
     const Stats& stats() const { return stats_; }
 
+    // The PS2's light groups: every mesh takes its group's colour (1 = as drawn), mixed each frame
+    // from the group's lights (docs/ps2-models.md "Lighting").
+    static constexpr size_t kMaxGroups = 16;
+
 private:
+    struct Group {
+        uint32_t name = 0;
+        std::vector<size_t> lights;  // indices in Venue::lights
+    };
+    void readTuning(const Globals& g);
+    void groupColors(const std::vector<venue::LightState>& lights, const venue::LightShow& show, float out[][4]);
+    bool tuned_ = false;
+    std::vector<Group> groups_;      // [0]: no group, never tinted
+    struct Weight {
+        uint32_t light;
+        float weight;
+    };
+    std::vector<Weight> weights_;             // lightshow_customweights
+    std::vector<uint32_t> spotlights_;        // lightshow_spotlights: they light the band, not the venue
+    float ambientBase_ = 20, ambientFactor_ = 0.5f, saturate_ = 0.8f;  // LightShow_TweakParams
     enum class Mode : uint8_t { Opaque, Blend, Add, Subtract, Brighten };
     struct Item {
         uint32_t first = 0, count = 0;  // indices
@@ -110,12 +130,72 @@ private:
         uint32_t object = 0;    // its object's key
         venue::Vec3 center{};
         float radius = 0;
+        bool dynamic = false;   // its node can move: the CPU keeps its vertices
+        size_t dynMesh = 0;     // index in dyn_ when dynamic
         auto stateKey() const {  // opaque first
             return std::make_tuple(mode != Mode::Opaque, alphaRef > 0, diffuse.id, int(sampler.wrap), alphaRef, fixAlpha, int(mode),
                                    depthTest, vertexBase);
         }
         bool sameState(const Item& o) const { return stateKey() == o.stateKey(); }
     };
+    // What can move or face the camera is placed on the CPU each frame and drawn from one stream
+    // per pass: light housings, moving level objects, sprites.
+    struct Vtx {
+        float pos[3];
+        float group;
+        float uv[2];
+        uint8_t rgba[4];
+    };
+    struct DynMesh {
+        Item state;
+        std::vector<Vtx> verts;
+        std::vector<uint16_t> idx;
+        bool sprite = false, flare = false;
+        float centre[3] = {}, half[2] = {};
+    };
+    struct Prop {               // a light housing or other placed model
+        int node = -1;
+        size_t first = 0, count = 0;  // its meshes: propMeshes_[first .. first + count)
+        float radius = 0;
+        bool fixedPos = false;  // IgnoreSnapshotPositions
+    };
+    struct Projector {          // the light spot a housing throws on the stage: an object of the geometry
+        uint32_t housing = 0;
+        int node = -1;
+        std::vector<size_t> meshes;
+    };
+    struct Stream {
+        struct Run {
+            const Item* state;
+            size_t vertex, index, count;
+        };
+        std::vector<Vtx> verts;
+        std::vector<uint16_t> idx;
+        std::vector<Run> runs;
+        std::vector<std::pair<const DynMesh*, size_t>> order;  // (mesh, index in places)
+        gfx::BufferId vb, ib;
+    };
+    struct Place {
+        gfx::Mat4 m;
+        float tint[4];
+    };
+    void buildProps();
+    static void spriteMesh(const ps2geom::Sprite& sp, const std::unordered_map<uint64_t, gfx::TextureId>* textures, DynMesh& d);
+    void addDyn(Stream& s, const DynMesh& m, const Place& p);
+    void flush(Stream& s, const venue::CamPose& cam);
+    void drawItem(const Item& it, gfx::BufferId vb, size_t vertexOffset, gfx::BufferId ib, int first, int count);
+    void placeProps(const venue::CamPose& cam, const venue::LightShow& show);
+    std::vector<DynMesh> dyn_, propMeshes_, sprites_;
+    std::vector<Prop> props_;
+    std::vector<Projector> projectors_;
+    std::vector<Place> places_;
+    Stream solidStream_, blendStream_, flareStream_;
+    gfx::UniformData frame_;
+    float planes_[4][4] = {};
+    bool projectorsMapped_ = false;
+    std::vector<std::unordered_map<uint64_t, gfx::TextureId>> dicts_;
+    std::unordered_map<uint32_t, std::unordered_map<uint64_t, gfx::TextureId>> stex_;
+
     gfx::RenderDevice* dev_ = nullptr;
     const venue::Venue* v_ = nullptr;
     std::vector<gfx::TextureId> textures_;

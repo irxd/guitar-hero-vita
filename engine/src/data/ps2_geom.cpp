@@ -69,7 +69,10 @@ void readPacket(const View& v, size_t at, const Mesh& proto, Geom& out) {
             const uint32_t form = cmd & 0x6F, eb = unpackBytes(form);
             const size_t bytes = (size_t(eb) * num + 3) & ~size_t(3);
             v.check(p, bytes);
-            if (cmd & 0x10) odd = true;  // masked writes: sprites (the VU makes their corners)
+            if (cmd & 0x10) {  // masked writes: a sprite's UVs (the VU makes its corners)
+                odd = true;
+                if (form == 0x64) uv = p, uvN = num;
+            }
             else if (form == 0x68) {
                 for (uint32_t i = 0; i < num; ++i) {
                     const uint64_t data = v.u64(p + 12 * i);
@@ -90,6 +93,20 @@ void readPacket(const View& v, size_t at, const Mesh& proto, Geom& out) {
         if (cmd == 0x20) p += 4;                        // STMASK
         else if (cmd == 0x30 || cmd == 0x31) p += 16;   // STROW / STCOL
         else if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) {  // MSCAL / MSCALF / MSCNT: the batch is whole
+            if (odd && uvN == 4 && colN == 4 && colBytes == 4 && posN == 4 && wide) {
+                Sprite sp{};
+                sp.mesh = m;
+                sp.mesh.textured = hasTex;
+                for (size_t k = 0; k < 3; ++k) sp.centre[k] = v.f32(pos + 4 * k);
+                for (size_t k = 0; k < 2; ++k) sp.half[k] = v.f32(pos + 16 + 4 * k);
+                for (size_t i = 0; i < 4; ++i) {
+                    for (size_t k = 0; k < 2; ++k) sp.uv[i][k] = v.f32(uv + 8 * i + 4 * k);
+                    for (size_t k = 0; k < 4; ++k) sp.rgba[i][k] = v.d[col + 4 * i + k];
+                }
+                out.sprites.push_back(sp);
+                reset();
+                continue;
+            }
             if (odd || !posN || (uvN && uvN != posN) || (colN && colN != posN)) {
                 ++out.skipped;
                 reset();

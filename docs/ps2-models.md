@@ -47,10 +47,43 @@ A DMA tag (size in 16-byte units in its low 16 bits), then from +8 VIF codes, in
 3. V2-32 UVs (int / 4096), absent when untextured; V3-16 normals (int / 32767), rare; V3-8 or V4-8 colours
    (128 = 1.0); V4-16 or V4-32 positions (x, y, z, w), then MSCAL.
 
-- Position = leaf centre + int / 4096, in world space. w bit 15: no triangle ends at this vertex. w bit 5: unknown.
+- Position = leaf centre + int / 4096, in world space; around the node (its `pos` and rotation) when the node's
+  class is LevelObject. w bit 15: no triangle ends at this vertex. w bit 5: unknown.
 - Texture: the one of group (node's group - 1) whose record has the same TEX0.
 - Pixel = texture × colour × 2 (as 0..255 values). Lighting is baked in the colours.
 - ALPHA_1: 0x0A opaque, 0x44 blend, 0x48 add, 0x42 subtract, 0x49 brighten, with a fixed alpha in the high word
   for a few. TEST_1: bit 0 alpha test, bits 4-11 its reference; bits 17-18 = 1: no depth test.
 - Batches with masked writes (UNPACK 0x74) are sprites whose corners the VU makes: not read yet (counted in
   the log: 26 batches in `z_party`, 4 in `z_wikker`).
+
+## Sprites
+
+Leaf flag 0x8000: quads that face the camera. The batch's positions are a masked UNPACK (0x74): 4 float UV pairs,
+4 RGBA colours, then 4 float vectors: the centre, the half width and height, two unused.
+
+## Props
+
+- A game object's `Model` is a path (`LightHousings\X\X.mdl`); the pak member's name key is qbkey of
+  `models\` + that path. Its textures are the `.stex` right before it.
+- Flag `IgnoreSnapshotPositions`: the housing keeps its node's position.
+- Meshes with leaf flag 0x80000 are the flare (glow and beam planes), coloured by the light's VolumeColor (saturation
+  0.6), alpha = clamp((VolumeDensity - 0.2) / 0.15) (program 0x1F5590).
+- `Lightshow_ProjectorTargetNames` pairs a housing with an object of the geometry: the spot on the floor. It is moved to
+  where the beam meets its height and coloured with ProjectorColor (program 0x1F4528).
+- Particle textures: the zone pak's `.pimg` members, pakName = qbkey of the texture's name.
+
+## Lighting
+
+A venue's `<zone>_lightshow_mapping` and its scripts are in `.sqb` members, the snapshots in `.mqb`. Every node of
+geometry has a `LightGroup`. Each frame the light manager (program 0x1549B8, 0x155310) makes one colour per group, and the
+geometry's vertex colours are multiplied by it (0x1AA350; 128 = 1.0):
+
+- ambient: LightShow_AmbientDefault + the first (brightest) Ambient light × LightShow_AmbientLightFactor, 0..128;
+- plus the average of the group's lights, weighted by brightness (luma 0.299 / 0.587 / 0.114 × intensity ×
+  `lightshow_customweights`), over the four brightest Dir and Spot lights. Spot lights and `lightshow_spotlights` take
+  one of the four places but give no colour; Point lights are ignored;
+- saturated: c' = L + (c - L) × LightShow_SectorColorSaturate, L = the colour's length as a vector;
+- the sum clamped to 0..255. A group with no live lights is black.
+
+Constants from `LightShow_TweakParams` (default; z_wikker and z_budokan have their own). A snapshot's r, g, b are halved
+(0..127.5).

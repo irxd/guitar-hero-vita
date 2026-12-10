@@ -30,11 +30,21 @@ struct Mesh {
     uint32_t firstIndex = 0, indexCount = 0;  // triangles; indices count from firstVertex
 };
 
+// A quad that always faces the camera.
+struct Sprite {
+    Mesh mesh;  // its object and GS registers; no vertices
+    float centre[3];
+    float half[2];
+    float uv[4][2];      // corners: left bottom, left top, right bottom, right top (I: the order)
+    uint8_t rgba[4][4];
+};
+
 struct Geom {
+    std::vector<Sprite> sprites;
     std::vector<Vertex> vertices;
     std::vector<uint16_t> indices;
     std::vector<Mesh> meshes;
-    uint32_t objects = 0, skipped = 0;  // skipped: batches of a kind not read yet (sprites)
+    uint32_t objects = 0, skipped = 0;  // skipped: batches of a kind not read
 };
 
 // Throws std::runtime_error on a malformed file.
