@@ -633,3 +633,12 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   wrapper types, gained nothing (16 ms for 15,108 vertices: values moved between NEON and ARM registers); one kernel
   that stays in NEON registers takes 6.8 ms. Hardware (*Slow Ride* by the walk, crowd and stage peds on, song lines
   after the first): z_video 38.6-48.0 fps (27.8-31.9 before), z_budokan 43.1-47.9, z_hell 35.8-57.5; no crash. PC: a quick-play song in z_artdeco with everything on runs to its end.
+- 2026-12-10 (later): **Skinning on three cores** (`engine/src/render/worker_pool.h`, `band_view.cpp`): the vertices of one
+  view's characters in chunks of 512, shared between the render thread (now pinned to core 0) and two workers (cores 1
+  and 2); views under 2,048 vertices (the crowd's dancers) stay on the render thread. `GD04_SKIN_THREADS=0` turns it
+  off. PC: `--chartest`'s 65 pictures identical to before; the pool passes ThreadSanitizer. Hardware (*Slow Ride* by the
+  walk, crowd and stage peds on, average of 17 song lines, off -> on in the same build): z_video 43.6 -> 51.9 fps,
+  z_budokan 46.2 -> 51.6, z_hell 46.3 -> 51.5; no crash. z_video's skinning 6.4 -> 2.5 ms. Not checked by ear: the
+  sound while the workers run **[verify]**.
+  - Next: the draws. The band's 24 cost 2.3-2.7 ms (about 100 us each; about 0.8 ms more to upload), against about 11 us a
+    draw in vitaGL in GH Vita, which draws from VBOs: ours are client arrays that vitaGL copies. Then GH Vita's GL thread.

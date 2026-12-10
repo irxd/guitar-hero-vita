@@ -16,6 +16,7 @@
 #include "render/camera.h"
 #include "render/rmath.h"
 #include "render/venue_view.h"
+#include "render/worker_pool.h"
 #include "script/globals.h"
 
 #if defined(__ARM_NEON)
@@ -33,6 +34,10 @@ struct SkinJob {
 };
 
 constexpr float kReach = 2.5f;  // metres
+
+// The vertices a processor core skins at a time, and the fewest of a draw shared between cores
+// (the crowd's dancers have 601 each: waking the others would cost what it saves).
+constexpr size_t kSkinChunk = 512, kSkinShared = 2048;
 
 constexpr uint32_t K(const char* s) { return qbkey::key(s); }
 
@@ -455,18 +460,31 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
     const gfx::Mat4 vp = proj * view;
     const gfx::UniformData frame = d.stageUniforms(vp.m, sizeof(float) * 16);
 
+    // First every instance in view: its bones and lights, and where its vertices go.
+    struct Visible {
+        Member* member;
+        SkinJob job;
+        size_t vertices;  // where its own start in scratch_
+    };
+    std::vector<Visible> visible;
+    visible.reserve(instances.size());
+    size_t boneCount = 0, vertexCount = 0;
+    for (const Instance& in : instances)
+        if (in.skin) boneCount += in.skin->size();
+    bones_.resize(boneCount * 16);
+    boneCount = 0;
     for (const Instance& in : instances) {
         if (in.member < 0 || size_t(in.member) >= members_.size() || !in.skin) continue;
         Member& m = members_[size_t(in.member)];
         if (m.src.empty() || m.maxBone >= in.skin->size()) continue;
         const std::vector<bandanim::Mat34>& sk = *in.skin;
         // The bones' matrices by columns, so a point is x * c0 + y * c1 + z * c2 + c3.
-        bones_.resize(sk.size() * 16);
+        float* const bones = bones_.data() + boneCount * 16;
         for (size_t b = 0; b < sk.size(); ++b) {
             const bandanim::Mat34 w = bandanim::mmul(in.root, sk[b]);
             for (size_t c = 0; c < 4; ++c) {
-                for (size_t r = 0; r < 3; ++r) bones_[b * 16 + c * 4 + r] = w.m[r * 4 + c];
-                bones_[b * 16 + c * 4 + 3] = 0;
+                for (size_t r = 0; r < 3; ++r) bones[b * 16 + c * 4 + r] = w.m[r * 4 + c];
+                bones[b * 16 + c * 4 + 3] = 0;
             }
         }
         // Out of view: where each bone takes the model's middle (0, 1, 0) is beyond one side by more than kReach.
@@ -480,7 +498,7 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
             const float limit = -kReach * std::sqrt(len);
             outside = true;
             for (size_t b = 0; b < sk.size() && outside; ++b) {
-                const float* f = &bones_[b * 16];
+                const float* f = &bones[b * 16];
                 outside = plane[0] * (f[4] + f[12]) + plane[1] * (f[5] + f[13]) + plane[2] * (f[6] + f[14]) + plane[3] < limit;
             }
         }
@@ -488,22 +506,54 @@ void BandView::draw(const venue::CamPose& cam, const std::vector<Instance>& inst
             stale_ = true;  // not skinned: a pass that reuses the vertices must not
             continue;
         }
+        Visible& vis = visible.emplace_back(Visible{&m, SkinJob{}, vertexCount});
+        boneCount += sk.size();
+        if (reuse) continue;
+        vertexCount += m.src.size();
+        lap(0);
+        Lit lit;
+        lightsOf(in.lightGroups, v, lights, show, fwd.data(), lit);
+        lap(1);
+        vis.job.bones = bones;
+        for (size_t c = 0; c < 4; ++c) vis.job.ambient[c] = (c < 3 ? lit.ambient[c] : 1.0f) * 128;
+        for (size_t k = 0; k < size_t(lit.count); ++k)
+            for (size_t c = 0; c < 3; ++c) vis.job.dirs[c][k] = lit.l[k].dir[c], vis.job.colours[k][c] = lit.l[k].color[c] * 128;
+    }
+    lap(0);
+
+    // Then their vertices, on every core.
+    if (!reuse) {
+        scratch_.resize(vertexCount * (sizeof(Vtx) / sizeof(float)));
+        Vtx* const out = reinterpret_cast<Vtx*>(scratch_.data());
+        struct Chunk {
+            const SkinJob* job;
+            const SrcVertex* src;
+            size_t count;
+            Vtx* out;
+        };
+        std::vector<Chunk> chunks;
+        chunks.reserve(vertexCount / kSkinChunk + visible.size());
+        for (const Visible& vis : visible)
+            for (size_t at = 0; at < vis.member->src.size(); at += kSkinChunk)
+                chunks.push_back({&vis.job, vis.member->src.data() + at, std::min(kSkinChunk, vis.member->src.size() - at), out + vis.vertices + at});
+        const auto skinChunk = [](void* context, int i) {
+            const Chunk& c = static_cast<const Chunk*>(context)[i];
+            skin(*c.job, c.src, c.count, c.out);
+        };
+        // GD04_SKIN_THREADS=0: on this thread alone.
+        static const char* const threads = SDL_getenv("GD04_SKIN_THREADS");
+        static const bool shared = !threads || SDL_atoi(threads) != 0;
+        if (shared && vertexCount >= kSkinShared) WorkerPool::instance().run(int(chunks.size()), skinChunk, chunks.data());
+        else
+            for (size_t i = 0; i < chunks.size(); ++i) skinChunk(chunks.data(), int(i));
+        lap(2);
+        lapVerts_ += vertexCount;
+    }
+
+    for (const Visible& vis : visible) {
+        Member& m = *vis.member;
         if (!reuse) {
-            lap(0);
-            Lit lit;
-            lightsOf(in.lightGroups, v, lights, show, fwd.data(), lit);
-            lap(1);
-            SkinJob job{};
-            job.bones = bones_.data();
-            for (size_t c = 0; c < 4; ++c) job.ambient[c] = (c < 3 ? lit.ambient[c] : 1.0f) * 128;
-            for (size_t k = 0; k < size_t(lit.count); ++k)
-                for (size_t c = 0; c < 3; ++c) job.dirs[c][k] = lit.l[k].dir[c], job.colours[k][c] = lit.l[k].color[c] * 128;
-            scratch_.resize(m.src.size() * (sizeof(Vtx) / sizeof(float)));
-            Vtx* out = reinterpret_cast<Vtx*>(scratch_.data());
-            skin(job, m.src.data(), m.src.size(), out);
-            lap(2);
-            lapVerts_ += m.src.size();
-            d.updateBuffer(m.vb, 0, out, m.src.size() * sizeof(Vtx));
+            d.updateBuffer(m.vb, 0, reinterpret_cast<const Vtx*>(scratch_.data()) + vis.vertices, m.src.size() * sizeof(Vtx));
             lap(3);
         }
         for (const Mesh& mesh : m.meshes) {
