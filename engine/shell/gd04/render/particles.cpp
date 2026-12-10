@@ -29,6 +29,7 @@
 
 namespace {
 
+int frameLogged_ = 0;
 constexpr uint32_t K(const char* s) { return qbkey::key(s); }
 constexpr double kStepMs = 1000.0 / 60.0;
 constexpr size_t kMaxParticles = 20000;
@@ -81,6 +82,31 @@ void main() {
         c.a = a2;
     }
     fragColor = c;
+}
+)";
+
+// What has no burn, and no alpha cut that can be seen: the smoke and fire, most of a picture's pixels.
+const char* kPlainFragment = R"(
+in vec4 vColor;
+in vec2 vUv;
+uniform sampler2D sTex;
+out vec4 fragColor;
+void main() {
+    fragColor = texture(sTex, vUv) * vColor;
+}
+)";
+
+// The burn without the cut.
+const char* kBurnFragment = R"(
+in vec4 vColor;
+in vec2 vUv;
+layout(std140) uniform GdParticleFrame { mat4 uViewProj; vec4 uParams; };
+uniform sampler2D sTex;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(sTex, vUv) * vColor;
+    float a2 = (1.0 - uParams.y) * c.a;
+    fragColor = vec4(c.rgb * (c.a * a2), a2);
 }
 )";
 
@@ -641,6 +667,14 @@ bool Particles::attach(gfx::RenderDevice& dev, const Disc& disc, std::string& er
     dev_ = &dev;
     program_ = dev.createProgram(programDesc(), error);
     if (!program_) return false;
+    gfx::ProgramDesc plain = programDesc();
+    plain.name = "particles plain", plain.fragment = kPlainFragment;
+    plainProgram_ = dev.createProgram(plain, error);
+    if (!plainProgram_) return false;
+    gfx::ProgramDesc burn = programDesc();
+    burn.name = "particles burn", burn.fragment = kBurnFragment;
+    burnProgram_ = dev.createProgram(burn, error);
+    if (!burnProgram_) return false;
     const uint8_t px[4] = {255, 255, 255, 255};
     gfx::TexLevel l{px, 4};
     white_ = dev.createTexture({1, 1, 1, gfx::TexFormat::RGBA8, gfx::TexKind::Tex2D}, &l, error);
@@ -668,11 +702,13 @@ void Particles::shutdown() {
     if (drumKicks) SDL_Log("particles: %d drum kicks launched (%d left), %d scale pulses applied", drumKicks, leftKicks, scalePulses);
     if (dev_) {
         if (program_) dev_->destroyProgram(program_);
+        if (plainProgram_) dev_->destroyProgram(plainProgram_);
+        if (burnProgram_) dev_->destroyProgram(burnProgram_);
         if (vb_) dev_->destroyBuffer(vb_);
         if (white_) dev_->destroyTexture(white_);
         for (auto& [k, t] : textures_) dev_->destroyTexture(t);
     }
-    program_ = {}, vb_ = {}, white_ = {};
+    program_ = plainProgram_ = burnProgram_ = {}, vb_ = {}, white_ = {};
     vbSize_ = 0;
     textures_.clear();
     dev_ = nullptr;
@@ -1259,7 +1295,6 @@ void Particles::draw(const venue::CamPose& cam, double ms) {
         return l;
     }();
     gfx::DrawCall c;
-    c.program = program_;
     c.layout = &layout;
     c.vertices = vb_;
     c.state.blend = true;
@@ -1279,6 +1314,11 @@ void Particles::draw(const venue::CamPose& cam, double ms) {
         // The material blend table (823DC180) by the system's blendmode; burn:
         // mode 9, ONE / ONE_MINUS_SRC_ALPHA [C].
         c.state.blend = true, c.state.op = gfx::BlendOp::Add;
+        // A faint cut on what the alpha blends in: nothing to see, and the plain program is the cheap one on the Vita's GPU.
+        const bool alphaBlend = b.blend != 0 && b.blend != 4 && b.blend != 5;
+        // With a burn the picture gets the alpha cubed: a cut up to a tenth cannot be seen either.
+        c.program = b.burn > 0 ? (b.alphaCut <= 0.1f ? burnProgram_ : program_)
+                    : b.alphaCut <= 0 || (alphaBlend && b.alphaCut <= 4.0f / 255) ? plainProgram_ : program_;
         using F = gfx::BlendFactor;
         if (b.burn > 0) c.state.src = F::One, c.state.dst = F::InvSrcAlpha;
         else switch (b.blend) {
