@@ -4,6 +4,8 @@
 
 #include <cstring>
 
+#include "data/bitmap.h"
+
 namespace vita {
 
 bool paletteRgba8(const uint8_t* rgba, int width, int height, std::vector<uint8_t>& out, int* colorsUsed) {
@@ -45,5 +47,23 @@ bool paletteRgba8(const uint8_t* rgba, int width, int height, std::vector<uint8_
     if (colorsUsed) *colorsUsed = count;
     return true;
 }
+
+void makePalettes(Image& image) {
+    if (image.width * image.height < kPaletteMinTexels || image.rgba.empty()) return;
+    if (!paletteRgba8(image.rgba.data(), image.width, image.height, image.vitaPalette)) image.vitaPalette = {};
+    Image bled;
+    bled.width = image.width, bled.height = image.height, bled.rgba = image.rgba;
+    bleedTransparent(bled);
+    if (!paletteRgba8(bled.rgba.data(), bled.width, bled.height, image.vitaPaletteBled)) image.vitaPaletteBled = {};
+}
+
+namespace {
+const void* gAheadPixels = nullptr;
+const std::vector<uint8_t>* gAhead = nullptr;
+}  // namespace
+
+void setPaletteMadeAhead(const void* pixels, const std::vector<uint8_t>* made) { gAheadPixels = pixels, gAhead = made; }
+
+const std::vector<uint8_t>* paletteMadeAhead(const void* pixels) { return pixels && pixels == gAheadPixels ? gAhead : nullptr; }
 
 }  // namespace vita

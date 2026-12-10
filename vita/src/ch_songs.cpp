@@ -14,6 +14,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <bit>
 #include <cctype>
@@ -799,7 +800,13 @@ public:
         SDL_BroadcastCondition(cond_);
         SDL_UnlockMutex(lock_);
     }
-    // Returns with the sound there (the preview worker seeks before the mixer does).
+    bool ready(uint64_t frames) override {
+        SDL_LockMutex(lock_);
+        const bool yes = count_ >= std::min<uint64_t>(frames, kFrames - kChunk);
+        SDL_UnlockMutex(lock_);
+        return yes;
+    }
+    // At once; ready() tells when the sound from there is decoded (decode() waits for it).
     void seek(uint64_t frame) override {
         SDL_LockMutex(lock_);
         if (frame != pos_) {
@@ -808,7 +815,6 @@ public:
             read_ = count_ = 0;
             SDL_BroadcastCondition(cond_);
         }
-        while (count_ == 0) SDL_WaitCondition(cond_, lock_);
         SDL_UnlockMutex(lock_);
     }
 
@@ -820,6 +826,19 @@ private:
 #if defined(__vita__)
         // The game's thread is on core 0, the GL thread on core 2.
         sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
+        // A new preview's thread decodes 2.7 s flat out while the one before
+        // still plays. Equal threads take no turns on a core: the playing
+        // one's stood still meanwhile, some of it holding lock_, the audio
+        // callback waited for that and the game thread for the mixer (up to
+        // 0.8 s at each move in Custom Songs). The new one gives way until
+        // its sound is there.
+        auto* r = static_cast<ReadAhead*>(self);
+        r->normalPriority_ = sceKernelGetThreadCurrentPriority();
+        r->givesWay_ = gThreads.fetch_add(1) > 0;
+        if (r->givesWay_) sceKernelChangeThreadPriority(sceKernelGetThreadId(), r->normalPriority_ + 1);
+        r->run();
+        gThreads.fetch_sub(1);
+        return 0;
 #endif
         static_cast<ReadAhead*>(self)->run();
         return 0;
@@ -840,6 +859,12 @@ private:
                 continue;
             }
             if (kFrames - count_ < kChunk) {
+#if defined(__vita__)
+                if (givesWay_) {
+                    givesWay_ = false;
+                    sceKernelChangeThreadPriority(sceKernelGetThreadId(), normalPriority_);
+                }
+#endif
                 SDL_WaitCondition(cond_, lock_);
                 continue;
             }
@@ -881,6 +906,11 @@ private:
     size_t low_ = kFrames;  // since the last log line
     int waits_ = 0;
     uint64_t waitNs_ = 0;
+#if defined(__vita__)
+    static inline std::atomic<int> gThreads{0};  // running now
+    int normalPriority_ = 0;  // the thread's own
+    bool givesWay_ = false;
+#endif
 };
 
 // The stem files of a song, in stemNames() order: "<stem>.ogg", else .opus,

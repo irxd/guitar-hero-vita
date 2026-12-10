@@ -1,0 +1,451 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the menu music loads on a worker thread (the menu froze 0.9 s each time it started).
+ // Modified by irxd on 2026-12-10: PS Vita: a stick's or a shake's whammy follows its strength.
+ // Modified by irxd on 2026-12-10: PS Vita: Shake for Whammy and Rear Touch Strum on by default.
+ // Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+@@ -757,6 +758,9 @@ private:
+     std::vector<Mixer::Track> vitaPreviewTracks_;
+     double vitaPreviewStartMs_ = 0, vitaPreviewEndMs_ = 0;
+     void vitaPollPreview();
++    // The menu music's loop, read from the disc the same way.
++    std::unique_ptr<vita::PreviewLoader> vitaMusic_;
++    uint64_t vitaMusicTicket_ = 0;
+ #endif
+     std::string menuLoop_;  // the metamusic loop picked when the meta panel loaded
+     // meta play_movie (FUN_0024edf8): one picture per NTSC frame, 48 kHz PCM on its
+@@ -906,6 +910,9 @@ void App::tryLoadData(const std::string& path) {
+             hooks.playMovie = [this](const std::string& file) { startMovie(file); };
+             hooks.menuMusicLoad = [this] {
+                 menuLoop_.clear();
++#if defined(__vita__)
++                vitaMusicTicket_ = 0;  // another loop is picked: one still loading is not started
++#endif
+                 menuMusicOn_ = true;
+             };
+             hooks.setPaused = [this](bool paused) {
+@@ -1938,6 +1945,7 @@ void App::songPreview(const std::string& id) {
+             [info, lib, startMs] {
+                 auto vgs = std::make_unique<VgsStream>(openForeignAudioSource(*lib, info, 0));
+                 vgs->seek(uint64_t(int64_t(startMs * double(vgs->sampleRate()) / 1000.0)));
++                for (int k = 0; k < 600 && !vgs->ready(16384); ++k) SDL_Delay(5);  // 0.4 s of it decoded
+                 return vgs;
+             },
+             id);
+@@ -2018,6 +2026,23 @@ void App::pollMenuMusic() {
+     static const char* const kLoops[] = {"meta_loop1a", "meta_loop1b", "meta_loop1c", "meta_loop1d", "meta_loop1e", "meta_loop1g"};
+     if (menuLoop_.empty()) menuLoop_ = kLoops[std::uniform_int_distribution<int>(0, 5)(musicRng_)];
+     std::string path = "sfx/streams/" + menuLoop_ + ".vgs";
++#if defined(__vita__)
++    // PS Vita: the loop is 9 MB, 0.9 s to read: the menu froze each time the
++    // music came back (after a song preview: Custom Songs, the difficulty
++    // screen). A worker reads it; it starts once there.
++    if (!vitaMusic_) vitaMusic_ = std::make_unique<vita::PreviewLoader>();
++    if (!vitaMusicTicket_) {
++        GameData* data = data_.get();
++        vitaMusicTicket_ = vitaMusic_->request([data, path] { return std::make_unique<VgsStream>(data->read(path)); }, menuLoop_);
++        return;
++    }
++    std::unique_ptr<VgsStream> vgs = vitaMusic_->take(vitaMusicTicket_);
++    if (!vgs) return;
++    vitaMusicTicket_ = 0;
++    std::vector<Mixer::Track> tracks(size_t(vgs->channels()));
++    for (size_t c = 0; c < tracks.size(); ++c) tracks[c].pan = tracks.size() == 2 ? (c == 0 ? -1.0f : 1.0f) : 0.0f;
++    mixer_.playMusic(std::move(vgs), std::move(tracks), 0, 0, true, 1000, 0.6f);
++#else
+     try {
+         auto vgs = std::make_unique<VgsStream>(data_->read(path));
+         std::vector<Mixer::Track> tracks(vgs->channels());
+@@ -2027,6 +2052,7 @@ void App::pollMenuMusic() {
+         SDL_Log("menu music %s: %s", path.c_str(), ex.what());
+         menuMusicOn_ = false;
+     }
++#endif
+ }
+ 
+ // Leaving a song: back to the song list of the original menus.
+diff --git a/gd-game-01/engine/src/audio/mixer.cpp b/gd-game-01/engine/src/audio/mixer.cpp
+--- a/gd-game-01/engine/src/audio/mixer.cpp
++++ b/gd-game-01/engine/src/audio/mixer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: a replaced Clone Hero preview is closed on its own thread.
+ // Modified by irxd on 2026-12-10: PS Vita: the audio thread stays off the game thread's core.
+ #include "audio/mixer.h"
+ 
+@@ -284,9 +285,29 @@ void SDLCALL Mixer::callback(void* user, SDL_AudioStream* stream, int additional
+     }
+ }
+ 
++#if defined(__vita__)
++// PS Vita: a Clone Hero stream waits for its decoding thread when it closes
++// (up to 0.2 s): not on the game or audio thread, nor under their locks.
++static void vitaClose(std::unique_ptr<VgsStream> stream) {
++    if (!stream || !stream->streamed()) return;
++    auto run = [](void* p) -> int {
++        sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2);
++        delete static_cast<VgsStream*>(p);
++        return 0;
++    };
++    if (SDL_Thread* t = SDL_CreateThread(run, "ghvita close", stream.get())) {
++        stream.release();  // the thread's
++        SDL_DetachThread(t);
++    }
++}
++#endif
++
+ void Mixer::playStream(int slot, std::unique_ptr<VgsStream> stream, std::vector<Track> tracks, double startMs,
+                        double endMs, bool loop, double fadeMs, float volume) {
+     if (!stream_) return;
++#if defined(__vita__)
++    std::unique_ptr<VgsStream> replaced;
++#endif
+     SDL_LockAudioStream(stream_);
+     {
+         std::lock_guard<std::mutex> lock(mutex_);
+@@ -302,6 +323,9 @@ void Mixer::playStream(int slot, std::unique_ptr<VgsStream> stream, std::vector<
+         s.ratio = rate / double(rate_);
+         s.frac = 1;
+         s.src.assign(size_t(stream->channels()), std::vector<float>(1, 0.0f));
++#if defined(__vita__)
++        replaced = std::move(s.vgs);
++#endif
+         s.vgs = std::move(stream);
+         s.volume = volume;
+         s.paused = false;
+@@ -311,6 +335,9 @@ void Mixer::playStream(int slot, std::unique_ptr<VgsStream> stream, std::vector<
+         s.playing = true;
+     }
+     SDL_UnlockAudioStream(stream_);
++#if defined(__vita__)
++    vitaClose(std::move(replaced));
++#endif
+     resumeDevice();
+ }
+ 
+@@ -341,6 +368,12 @@ void Mixer::fillStream(Stream& st, int frames) {
+     // src[k + 1], and the frame at frac + frames * ratio carried to the next call.
+     const double end = st.frac + frames * st.ratio;
+     int need = std::max(int(std::floor(st.frac + (frames - 1) * st.ratio)) + 1, int(std::floor(end)));
++#if defined(__vita__)
++    // PS Vita: a Clone Hero preview whose sound is not decoded yet is silent
++    // for now. Waiting for it here held the mixer's locks, and the game thread
++    // with them, up to 0.8 s.
++    if (!st.vgs->ready(need)) return;
++#endif
+     std::vector<float*> ptrs;
+     for (auto& sc : st.src) {
+         sc.resize(size_t(need) + 1);
+@@ -353,6 +386,12 @@ void Mixer::fillStream(Stream& st, int frames) {
+             if (!st.loop) break;
+             st.vgs->seek(uint64_t(st.start));
+             st.pos = st.start;
++#if defined(__vita__)
++            if (!st.vgs->ready(need - got)) {  // silence until the sound from there is decoded
++                for (float* p : ptrs) std::fill(p + got, p + need, 0.0f);
++                got = need;
++            }
++#endif
+             continue;
+         }
+         int n = int(std::min<int64_t>(left, need - got));
+@@ -390,7 +429,11 @@ void Mixer::fillStream(Stream& st, int frames) {
+     for (auto& sc : st.src) sc[0] = sc[used];
+     st.frac = end - double(size_t(end));
+     if (done < frames || (st.target == 0 && st.gain == 0)) {
++#if defined(__vita__)
++        vitaClose(std::move(st.vgs));
++#else
+         st.vgs.reset();
++#endif
+         st.playing = false;
+     }
+ }
+diff --git a/gd-game-01/engine/src/data/bitmap.h b/gd-game-01/engine/src/data/bitmap.h
+--- a/gd-game-01/engine/src/data/bitmap.h
++++ b/gd-game-01/engine/src/data/bitmap.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: an image can carry its paletted texture, made ahead.
+ #pragma once
+ 
+ #include <cstdint>
+@@ -11,6 +12,11 @@
+ struct Image {
+     int width = 0, height = 0;
+     std::vector<uint8_t> rgba;
++#if defined(__vita__)
++    // PS Vita: the paletted texture made ahead (vita/src/texture_palette.h),
++    // as is and after bleedTransparent; empty: not made.
++    std::vector<uint8_t> vitaPalette, vitaPaletteBled;
++#endif
+ };
+ 
+ // Decodes the game's bitmap format (.bmp_ps2 / .png_ps2 files and the bitmaps
+diff --git a/gd-game-01/engine/src/data/vgs.cpp b/gd-game-01/engine/src/data/vgs.cpp
+--- a/gd-game-01/engine/src/data/vgs.cpp
++++ b/gd-game-01/engine/src/data/vgs.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-11: PS Vita: tells whether a streamed source's next sound is decoded.
+ // Modified by irxd on 2026-11-11: PS Vita: song previews read only their window of the .vgs, on a worker thread.
+ #include "data/vgs.h"
+ 
+@@ -148,6 +149,16 @@ void VgsStream::streamEnsure(uint64_t upToFrame) {
+     }
+ }
+ 
++#if defined(__vita__)
++bool VgsStream::ready(int frames) const {
++    if (!src_) return true;
++    const uint64_t end = uint64_t(streamPhase_ + double(frames) * streamRatio_) + 2;
++    if (end <= streamDecoded_) return true;
++    constexpr uint64_t kChunk = 2048;  // as streamEnsure
++    return src_->ready((end - streamDecoded_ + kChunk - 1) / kChunk * kChunk);
++}
++#endif
++
+ void VgsStream::decodeStream(float* const* out, int frames) {
+     const int nch = src_->channels();
+     if (nch <= 0) return;
+diff --git a/gd-game-01/engine/src/data/vgs.h b/gd-game-01/engine/src/data/vgs.h
+--- a/gd-game-01/engine/src/data/vgs.h
++++ b/gd-game-01/engine/src/data/vgs.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: tells a streamed source from a file in memory.
+ // Modified by irxd on 2026-11-11: PS Vita: song previews read only their window of the .vgs, on a worker thread.
+ #pragma once
+ 
+@@ -27,6 +28,9 @@ struct PcmSource {
+     virtual uint64_t lengthFrames() const = 0;  // length in source frames
+     virtual void decode(float* const* out, int frames) = 0;
+     virtual void seek(uint64_t frame) = 0;
++#if defined(__vita__)
++    virtual bool ready(uint64_t frames) { (void)frames; return true; }  // decode(frames) would not wait
++#endif
+ };
+ 
+ // Streaming decoder for .vgs multitrack audio: 16-byte PS-ADPCM blocks whose
+@@ -60,6 +64,11 @@ public:
+     void decode(float* const* out, int frames);
+     // Restarts decoding at `frame` (block-aligned decoder state is reset).
+     void seek(uint64_t frame);
++#if defined(__vita__)
++    // Whether decode(frames) runs at once (a streamed source may still be decoding).
++    bool ready(int frames) const;
++    bool streamed() const { return src_ != nullptr; }  // a PcmSource (a Clone Hero song), not a file in memory
++#endif
+ 
+ private:
+     struct Channel {
+diff --git a/gd-game-01/engine/src/render/scene_renderer.cpp b/gd-game-01/engine/src/render/scene_renderer.cpp
+--- a/gd-game-01/engine/src/render/scene_renderer.cpp
++++ b/gd-game-01/engine/src/render/scene_renderer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: textures whose paletted form was made ahead are uploaded without building it.
+ // Modified by irxd on 2026-12-10: PS Vita: drawMesh by a name kept by the caller, and one set of particle quads for the same system drawn at several places.
+ // Modified by irxd on 2026-11-11: PS Vita: name lookups, mesh keys and light lists cached per draw source (no per-draw string work).
+ // Modified by irxd on 2026-11-11: PS Vita: meshes outside the view (by a bounding sphere of their vertices) are not drawn.
+@@ -13,6 +14,7 @@
+ #include "scene/particles.h"
+ #include "render/image_enhance.h"
+ #if defined(__vita__)
++#include "texture_palette.h"
+ #include "vita_profile.h"  // the Vita port's vita/src: culled draw count
+ 
+ #include <cstdlib>
+@@ -332,6 +334,16 @@ int SceneRenderer::texture(const std::string& name, bool repeat) {
+     if (!t && lookup_) t = lookup_(name);
+     int id = 0;
+     if (t && t->tex && t->tex->image.width > 0) {
++#if defined(__vita__)
++        // PS Vita: made ahead on a worker for the menu screens: no copy, no palette to build here.
++        if (const auto& made = uiTextures_ ? t->tex->image.vitaPaletteBled : t->tex->image.vitaPalette; !enhance && !made.empty()) {
++            vita::setPaletteMadeAhead(t->tex->image.rgba.data(), &made);
++            id = renderer_.createTexture(t->tex->image, repeat);
++            vita::setPaletteMadeAhead(nullptr, nullptr);
++            textures_[key] = id;
++            return id;
++        }
++#endif
+         Image img = enhance ? enhanceImage(t->tex->image, glyphTextures_.count(name) > 0) : t->tex->image;
+         if (uiTextures_) bleedTransparent(img);  // the menus' blended edges without a light fringe (GD01-322, #98)
+         id = renderer_.createTexture(img, repeat);
+diff --git a/gd-game-01/engine/src/ui/panel.cpp b/gd-game-01/engine/src/ui/panel.cpp
+--- a/gd-game-01/engine/src/ui/panel.cpp
++++ b/gd-game-01/engine/src/ui/panel.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: a panel takes its scene from the screens parsed ahead (vita/src/scene_preloader.h).
+ // Modified by irxd on 2026-12-08: PS Vita: the HUD's per-frame setFrame calls update the panel's transforms once, not each.
+ // Modified by irxd on 2026-11-13: PS Vita: start screen notice reads "GH Vita, based on GD-Engine".
+ #include "ui/panel.h"
+@@ -12,6 +13,9 @@
+ 
+ #include "data/bitmap.h"
+ #include "data/game_data.h"
++#if defined(__vita__)
++#include "scene_preloader.h"
++#endif
+ 
+ Panel::Panel(Renderer& renderer, const GameData& data, UiResources& res, const std::string& name, Scene* shared)
+     : renderer_(renderer), res_(res), name_(name), shared_(shared), data_(data) {
+@@ -22,8 +26,14 @@ Panel::Panel(Renderer& renderer, const GameData& data, UiResources& res, const s
+         name_ = name.substr(name.rfind('/') + 1);
+         name_ = name_.substr(0, name_.find('.'));
+     }
+-    scene_ = std::make_unique<Scene>(data.read(path));
+-    scene_->loadExternalTextures(data, path.rfind("ghui/", 0) == 0 ? "ghui" : path.substr(0, path.find('/')));
++#if defined(__vita__)
++    scene_ = vita::takePreloadedScene(path);  // PS Vita: parsed ahead, its textures too
++    if (!scene_)
++#endif
++    {
++        scene_ = std::make_unique<Scene>(data.read(path));
++        scene_->loadExternalTextures(data, path.rfind("ghui/", 0) == 0 ? "ghui" : path.substr(0, path.find('/')));
++    }
+     sr_ = std::make_unique<SceneRenderer>(renderer, *scene_);
+     sr_->setUiTextures(true);
+     sr_->setCustomDraw([this](const SceneObject& o, const Mat4& vp, const Mat4& model) { drawComponent(o, vp, model); });
+diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
+--- a/gd-game-01/engine/src/ui/ui_system.cpp
++++ b/gd-game-01/engine/src/ui/ui_system.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the menu screens' files are parsed ahead on a worker thread (no freeze when one first opens).
+ // Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad); frets for a guitar.
+ // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
+ // Modified by irxd on 2026-11-20: PS Vita: components a script disabled are enabled again when their screen is entered (store greyed out after an Easy career).
+@@ -11,6 +12,7 @@
+ #include "ui/select_panels.h"
+ #include "ui/career_objects.h"
+ #if defined(__vita__)
++#include "scene_preloader.h"
+ #include "vita_settings.h"
+ #endif
+ 
+@@ -213,6 +215,20 @@ public:
+ 
+     bool handleNative(Interp& in, const std::string& msg, std::vector<Value>& args, Value& result) override;
+ 
++#if defined(__vita__)
++    // The file load() reads, when it does not depend on a script ("" when it does).
++    std::string vitaPanelFile() {
++        auto it = props.find("rnd_file");
++        if (it == props.end()) return "ghui/" + name() + ".gh";
++        std::string f = it->second.str();
++        if (f.empty()) return "";
++        if (f.find('/') == std::string::npos) f = "ghui/" + f;
++        if (f.size() > 4 && f.compare(f.size() - 4, 4, ".rnd") == 0)
++            f = f.substr(0, f.rfind('/') + 1) + "gen/" + f.substr(f.rfind('/') + 1) + "_ps2";
++        return f;
++    }
++#endif
++
+     void load() {
+         if (loaded_) return;
+         loaded_ = true;
+@@ -246,6 +262,10 @@ public:
+             if (o.mat)
+                 for (const MatStage& st : o.mat->stages)
+                     if (!st.tex.empty()) scene_->renderer().textureHandle(st.tex);
++#if defined(__vita__)
++        for (SceneObject& o : scene_->scene().objects())  // the palettes made ahead are uploaded
++            if (o.tex) o.tex->image.vitaPalette = {}, o.tex->image.vitaPaletteBled = {};
++#endif
+         if (name() == "options") addEnhancedButton();
+         if (name() == "chooseprof" || name() == "loadprof") addGlitchesButton();
+         // Enhanced Settings' guitar spins on black: some ambient so its unlit side still reads.
+@@ -2262,7 +2282,29 @@ UiSystem::UiSystem(Renderer& renderer, const GameData& data, Hooks hooks)
+     interp_.send("meta", "set_defaults", {});
+ }
+ 
++#if defined(__vita__)
++// The screens on the way to a song first, then the other menus (~35 MB, what
++// nobody opened dropped when a song starts).
++void UiSystem::vitaPreloadScreens() {
++    vitaPreloadDue_ = false;
++    std::vector<std::string> files;
++    for (const char* n : {"sel_song", "sel_difficulty", "chooseprof", "career", "sel_diff_career", "sel_venue", "sel_character",
++                          "sel_guitar", "options", "game_settings", "data_settings", "loadprof", "tutorials", "store", "highscore"}) {
++        const std::string file = std::string("ghui/") + n + ".gh";
++        if (!data_.exists(file)) continue;
++        for (auto& [name, p] : panels_)
++            if (!p->loaded_ && p->vitaPanelFile() == file) {
++                files.push_back(file);
++                break;
++            }
++    }
++    vita::startScenePreload(data_, std::move(files));
++}
++
++UiSystem::~UiSystem() { vita::stopScenePreload(); }
++#else
+ UiSystem::~UiSystem() = default;
++#endif
+ 
+ void UiSystem::installVerbs() {
+     auto definePanel = [this](Interp&, const DataNode& c) {
+@@ -2463,10 +2505,16 @@ void UiSystem::enterScreen(ScreenObj* next) {
+             SDL_Log("ui: start game: song %d, difficulty %d, venue %s, character %s, guitar %s", songId, g->difficulty,
+                     g->venue.c_str(), g->players[0]->character.c_str(),
+                     (g->players[0]->skin.empty() ? g->players[0]->guitar : g->players[0]->skin).c_str());
++#if defined(__vita__)
++        vita::stopScenePreload();  // the song gets the memory
++#endif
+         hooks_.startGame(songId, g->difficulty, g->venue, g->players[0]->character,
+                          g->players[0]->skin.empty() ? g->players[0]->guitar : g->players[0]->skin);
+     }
+     if (fromGame && !showsGame(next) && hooks_.leaveGame) hooks_.leaveGame();
++#if defined(__vita__)
++    if (fromGame && !showsGame(next)) vitaPreloadDue_ = true;
++#endif
+ }
+ 
+ bool UiSystem::arenaShowing() {
+@@ -2608,6 +2656,9 @@ void UiSystem::update(float dtMs) {
+         gotoScreen(next);
+     }
+     if (updateBoot(dtMs)) return;
++#if defined(__vita__)
++    if (vitaPreloadDue_ && current_ && phase_ == Phase::Idle && !inGame()) vitaPreloadScreens();
++#endif
+     repeatHeld(dtMs);
+     for (size_t k = 0; k < timed_.size();) {
+         timed_[k].first -= dtMs;
+diff --git a/gd-game-01/engine/src/ui/ui_system.h b/gd-game-01/engine/src/ui/ui_system.h
+--- a/gd-game-01/engine/src/ui/ui_system.h
++++ b/gd-game-01/engine/src/ui/ui_system.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: the menu screens' files are parsed ahead on a worker thread.
+ // Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
+ #pragma once
+ 
+@@ -356,6 +357,12 @@ private:
+     std::unique_ptr<UiResources> res_;
+     std::vector<DataNode> scripts_;  // kept alive: handlers point into them
+     std::map<std::string, std::unique_ptr<PanelObj>> panels_;
++#if defined(__vita__)
++    // PS Vita: the menu screens' files parsed ahead (vita/src/scene_preloader.h):
++    // due once the first screen is up and after each song.
++    bool vitaPreloadDue_ = true;
++    void vitaPreloadScreens();
++#endif
+     std::map<std::string, std::unique_ptr<ScreenObj>> screens_;
+     std::vector<std::unique_ptr<ScriptObject>> natives_;
+     // Screen transitions (UIManager poll FUN_00209ec0, GHScreen anims

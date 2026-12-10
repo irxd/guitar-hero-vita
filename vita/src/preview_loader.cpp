@@ -49,7 +49,6 @@ std::unique_ptr<VgsStream> PreviewLoader::take(uint64_t ticket) {
     SDL_LockMutex(lock_);
     std::unique_ptr<VgsStream> out;
     if (readyTicket_ == ticket) out = std::move(ready_);
-    else if (readyTicket_ < ticket) ready_.reset();  // an older one
     SDL_UnlockMutex(lock_);
     return out;
 }
@@ -80,7 +79,15 @@ void PreviewLoader::run() {
         }
         SDL_Log("vita: preview %s built in %.0f ms", what.c_str(), double(SDL_GetTicksNS() - t0) / 1e6);
         SDL_LockMutex(lock_);
-        if (ticket > readyTicket_) readyTicket_ = ticket, ready_ = std::move(stream);
+        // A stream nobody will take (another was asked for since, or the one
+        // before was never taken) closes here: a Clone Hero song's waits for
+        // its decoding thread, too long for the game thread.
+        if (wantTicket_ == 0) readyTicket_ = ticket, std::swap(ready_, stream);
+        if (stream) {
+            SDL_UnlockMutex(lock_);
+            stream.reset();
+            SDL_LockMutex(lock_);
+        }
         if (!thread_) break;
     }
     SDL_UnlockMutex(lock_);

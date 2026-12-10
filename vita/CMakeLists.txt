@@ -77,7 +77,7 @@ set(GD01_SOURCES
 )
 list(TRANSFORM GD01_SOURCES PREPEND "${GD01_SRC}/")
 
-add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp src/glsl_es100.cpp src/texture_palette.cpp src/movie_worker.cpp src/preview_loader.cpp src/mpeg2_neon.cpp
+add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp src/glsl_es100.cpp src/texture_palette.cpp src/movie_worker.cpp src/preview_loader.cpp src/scene_preloader.cpp src/mpeg2_neon.cpp
   # Custom Songs (gd01 1.1.16): Clone Hero song folders on the Vita, in place of
   # game/foreign_songs.cpp (other games' discs, gd-engine-core readers).
   # (folders or .sng packages, src/song_files.cpp).

@@ -449,7 +449,7 @@ std::map<GLuint, std::vector<GLuint>> gProgramShaders;
 // lossless, a quarter of the size. Those textures keep no mip levels (the
 // mipmapped filters fall back to their base filter): a Vita deviation.
 constexpr bool kPaletteTextures = true;
-constexpr GLsizei kPaletteMinTexels = 32 * 32;  // smaller ones are not worth the CPU time
+using vita::kPaletteMinTexels;  // smaller ones are not worth the CPU time
 
 using BindTextureFn = void (*)(GLenum, GLuint);
 using ActiveTextureFn = void (*)(GLenum);
@@ -500,17 +500,19 @@ void hookActiveTexture(GLenum unit) {
 
 bool uploadPaletted(GLenum target, GLsizei w, GLsizei h, const void* pixels) {
     static std::vector<uint8_t> blob;  // reused: no allocation churn per upload
-    if (!vita::paletteRgba8(static_cast<const uint8_t*>(pixels), w, h, blob)) return false;
+    const std::vector<uint8_t>* ahead = vita::paletteMadeAhead(pixels);
+    if (!ahead && !vita::paletteRgba8(static_cast<const uint8_t*>(pixels), w, h, blob)) return false;
+    const std::vector<uint8_t>& data = ahead ? *ahead : blob;
     // The first upload runs directly and checks vitaGL's answer; once that
     // worked, uploads are queued to the GL thread like glTexImage2D. Direct,
     // each one waited for the render thread (~10 ms mid-song, hardware 2026-11-17).
     static bool accepted = false;
     if (accepted) {
-        vita::glthread::compressedTexImage2D(target, 0, GL_PALETTE8_RGBA8_OES, w, h, GLsizei(blob.size()), blob.data());
+        vita::glthread::compressedTexImage2D(target, 0, GL_PALETTE8_RGBA8_OES, w, h, GLsizei(data.size()), data.data());
     } else {
         vita::glthread::Direct direct;
         while (glGetError() != GL_NO_ERROR) {}
-        glCompressedTexImage2D(target, 0, GL_PALETTE8_RGBA8_OES, w, h, 0, GLsizei(blob.size()), blob.data());
+        glCompressedTexImage2D(target, 0, GL_PALETTE8_RGBA8_OES, w, h, 0, GLsizei(data.size()), data.data());
         if (const GLenum err = glGetError(); err != GL_NO_ERROR) {
             SDL_Log("vita: paletted upload %dx%d rejected (GL error 0x%x): paletted textures off", w, h, err);
             gPaletteDisabled = true;
