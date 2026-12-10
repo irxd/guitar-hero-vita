@@ -93,7 +93,7 @@ Since v0.3.0 the game plays Clone Hero song folders next to your disc's songs.
 1. Put each song folder (with its `song.ini`, `notes.chart` or `notes.mid`, and `.ogg`, `.opus`,
    `.mp3` or `.wav` audio) or `.sng` file in `ux0:data/ghvita/songs/`. Folders of songs show up
    as folders in the game.
-2. In Quick Play, press the yellow fret (R) on the song list to open **Custom Songs**.
+2. In Quick Play, press Triangle on the song list to open **Custom Songs**.
 
 Background videos: the Vita cannot play a song's `video.webm` as it is. Convert your song folders
 with the **[song formatter](https://irxd.github.io/guitar-hero-vita/formatter/)** first (Chrome or

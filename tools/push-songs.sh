@@ -73,4 +73,4 @@ for src in "$@"; do
         upload_tree "$src" "$DEST"
     fi
 done
-echo "restart the game to see them in Custom Songs (the yellow fret on the quick play song list)"
+echo "restart the game to see them in Custom Songs (Triangle on the quick play song list)"
