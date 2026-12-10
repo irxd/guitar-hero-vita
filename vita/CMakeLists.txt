@@ -63,7 +63,7 @@ message(STATUS "gh3vita: compiled from a copy: ${SHELL_SOURCES_COPIED}")
 add_executable(gh3vita
   ${CORE_SOURCES} ${UPSTREAM_SOURCES} ${SHELL_SOURCES}
   ${ENGINE}/shell/shell_stubs.cpp ${ENGINE}/shell/ps2_natives.cpp ${ENGINE}/shell/ps2_sound.cpp
-  src/vita_platform.cpp src/glsl_es100.cpp src/shader_convert.cpp
+  src/vita_platform.cpp src/glsl_es100.cpp src/shader_convert.cpp src/threaded_device.cpp
   # gd-engine-core's audio output (gd04's audio device opens it), SDL backend only.
   ${GDCORE}/audio/src/output.cpp)
 set_source_files_properties("${UP}/ui/natives_flow.cpp" PROPERTIES COMPILE_DEFINITIONS "addFlowNatives=gd04_addFlowNatives")

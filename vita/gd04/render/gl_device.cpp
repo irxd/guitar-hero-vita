@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "shader_convert.h"
+#include "threaded_device.h"
 #include "render/texture_codec.h"
 #include "vita_platform.h"
 
@@ -97,6 +98,8 @@ struct VBuffer {
     std::vector<uint8_t> cpu;  // dynamic buffers: drawn as client arrays
     bool dynamic = false;
     bool streamed = false;  // a dynamic buffer whose contents are in `vbo`, not `cpu`
+    bool wholeOnly = true;  // never drawn from an offset: it may be streamed
+    size_t made = 0;        // the size it was made with
     bool index = false;
     size_t size = 0;
 };
@@ -461,7 +464,7 @@ void VitaDevice::updateTexture(TextureId id, const void* data, size_t pitch) {
 BufferId VitaDevice::createBuffer(BufferKind kind, size_t size, const void* data, bool dynamic) {
     ++perf_.created;
     VBuffer b;
-    b.dynamic = dynamic, b.index = kind == BufferKind::Index, b.size = size;
+    b.dynamic = dynamic, b.index = kind == BufferKind::Index, b.size = b.made = size;
     if (dynamic) {
         b.cpu.resize(size);
         if (data && size) std::memcpy(b.cpu.data(), data, size);
@@ -483,7 +486,9 @@ void VitaDevice::updateBuffer(BufferId id, size_t offset, const void* data, size
         // All of it replaced: a GL buffer, new memory each time (vitaGL frees the old once the GPU is done
         // with it). Drawn from client memory, vitaGL reads all of a draw's indices back from the GPU's
         // memory to find the highest, and copies the vertices below it: ~100 us a draw of the band.
-        if (!b->index && offset == 0 && size == b->size) {
+        // Not one that is drawn from offsets (the canvas, the venue's moving meshes): see draw().
+        if (!b->index && b->wholeOnly && offset == 0 && size == b->made) {
+            b->size = size;
             if (!b->vbo) glGenBuffers(1, &b->vbo);
             glBindBuffer(GL_ARRAY_BUFFER, b->vbo);
             glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(size), data, GL_STREAM_DRAW);
@@ -744,7 +749,7 @@ UniformData VitaDevice::stageUniforms(const void* data, size_t size) {
 
 void VitaDevice::draw(const DrawCall& c) {
     VProgram* prog = programs_.get(c.program.id);
-    const VBuffer* vb = buffers_.get(c.vertices.id);
+    VBuffer* vb = buffers_.get(c.vertices.id);
     if (!prog || !vb || !c.layout || c.count <= 0) return;
     if (prog->name != program_) glUseProgram(program_ = prog->name);
     applyState(c.state);
@@ -788,6 +793,8 @@ void VitaDevice::draw(const DrawCall& c) {
     const uint8_t* base = nullptr;
     int first = c.first;
     const VBuffer* ib = buffers_.get(c.indices.id);
+    // Streamed once by chance (a batch as large as the buffer): from client memory from its next contents on.
+    if (vb->dynamic && c.vertexOffset) vb->wholeOnly = false;
     if (vb->dynamic && !vb->streamed) {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         base = vb->cpu.data() + c.vertexOffset;
@@ -866,7 +873,7 @@ void VitaDevice::endFrame() {
 std::unique_ptr<RenderDevice> createGlDevice(SDL_Window* window, std::string& error) {
     auto device = std::make_unique<VitaDevice>(window);
     if (!device->init(error)) return nullptr;
-    return device;
+    return vita::threadedDevice(std::move(device));
 }
 
 }  // namespace gfx
