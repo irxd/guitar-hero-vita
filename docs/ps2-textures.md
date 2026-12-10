@@ -156,12 +156,16 @@ as CT16 13, T4/CT16 direct 1, CT16 1. 814 textures have mips (2-6 levels).
   no 2D element can ask for one; only a model's material can (Phase P4). gd04's texture cache
   skips `.stex` members, so they cost nothing until then.
 
+## Models' use of dictionaries
+
+A mesh names its texture by group and TEX0, not by record key (`docs/ps2-models.md`). The rows are in file
+order for the models' UVs (pictures look upside down when dumped, right in the venues): no flip.
+
+Fixed 2026-12-10: two rows of the GS 8-bit column layout were wrong in our table, which put small notches in
+every T8 texture uploaded as CT32. Earlier "checked by eye" notes on those predate it.
+
 ## Open questions
 
-- Dictionary record names: the record keys don't resolve against the disc's names; materials in
-  `.skin` / `.geom` should reference them (Phase P4).
 - Meaning of the group f32, the record flags at +0x0C / +0x3C, `.img` 0x08 / 0x40 / 0x44 / 0x50.
 - TEXA (16-bit alpha) and TEX1 / CLAMP settings used at draw time (filtering, LOD), not in the files.
 - Whether the 640-wide pictures are drawn in two strips by the game (their TEX0 is 512x256).
-- Whether dictionary (`.tex` / `.stex`) textures are bottom-up like `.img` (the models' UVs will
-  tell, Phase P4). They are decoded top row first for now.

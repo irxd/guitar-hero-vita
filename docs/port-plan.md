@@ -318,7 +318,7 @@ Vita-only deviations (labelled; all in `vita/gd04/render/gl_device.cpp` unless s
 **Phase P4: 3D: band, venues, crowd.** `.skin` / `.geom` / `.mdl` (VU1 packets), `.ske` / `.ska`
 animation, venue layout (no `.scn` on PS2: to study), lights and cameras from the scripts. The
 models' textures: `.stex` / `.tex` dictionaries (decoded; keyed by record key; whether their rows
-are bottom-up like `.img` is still open).
+are bottom-up like `.img`: no, see `docs/ps2-textures.md`).
 **Gate P4:** one venue with the band at 30+ FPS on hardware.
 
 **Phase P5: the rest.** Career (tiers, encores, boss battles), co-op, face-off, battle, practice (the
@@ -597,3 +597,12 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   back, quick play, practice, co-op, face-off, boss battle, hub and store pass. Battle ran into its sudden death, past
   the test's time. The career walk stops at the band name only because it types with a keyboard's Enter; the
   boss walk goes through the same career screens. **Gate P3 is met on the numbers; moving to P4 is the user's call.**
+- 2026-12-10 (later): **P4 started: the venues' geometry** (`docs/ps2-models.md`; `engine/src/data/ps2_geom.cpp`,
+  `venue.cpp`, `engine/shell/gd04/render/venue_view.cpp`, which replace gd04's 360 ones). All eight song venues load
+  and draw on the PC, no texture or node missing (`--venuetest`). Meshes of one state share a draw: 42-116 draws a frame.
+  Hardware, *Slow Ride* on autoplay in z_video (the most triangles, 20,023), no band or crowd: 59.9 FPS, 1 ms of
+  CPU for the venue. The 8-bit texture layout bug found on the way also affected the characters' skins.
+  - **Not drawn yet:** sprites, props (`.mdl`), light show (no snapshot applies yet, so venues look darker than
+    they should [verify]), moving objects, light beams and projectors, shadows.
+  - Build gotcha: adding a header that replaces one of gd04's needs `ninja clean` in the build folders; ninja does
+    not see that the include now finds another file, and the old objects crash.
