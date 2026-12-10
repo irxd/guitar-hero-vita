@@ -131,6 +131,7 @@ void chartCheck() {
     check(x.gems[1].hopo && near(x.gems[1].ms, 166.7f), ".chart: 64 ticks after a different fret: natural HOPO");
     check(!x.gems[2].hopo && near(x.gems[2].ms, 500) && !x.gems[2].noSustain && near(x.gems[2].durationMs, 250),
           ".chart: 128 ticks later: strummed, a 250 ms sustain");
+    check(x.gems[2].tick == 480 && x.gems[2].durationTicks == 240, ".chart: 192 ticks a beat become the game's 480");
     check(x.gems[3].frets == 0x03 && !x.gems[3].hopo, ".chart: a chord, strummed");
     check(!x.gems[4].hopo, ".chart: N 5 turns a natural HOPO into a strum");
     check(x.gems[5].hopo && x.gems[5].frets == 0x10, ".chart: a tap note plays as a HOPO");

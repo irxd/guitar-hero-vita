@@ -134,14 +134,24 @@ bool inRange(const std::vector<std::pair<int, int>>& ranges, int tick) {
 
 Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
     Song song;
-    song.tempo.build(rc.tempo);
     const int res = std::max(1, rc.resolution);
+    // The game counts 480 ticks a beat everywhere (the score of a sustain, the
+    // beat the characters move to); most .chart files have 192. The song gets
+    // 480; the notes below are compared in the chart's own ticks.
+    const double scale = 480.0 / res;
+    auto gameTick = [&](int tick) { return int(std::llround(tick * scale)); };
+    if (res != 480) {
+        rc.tempo.division = 480;
+        for (MidiTrack& t : rc.tempo.tracks)
+            for (MidiEvent& e : t.events) e.tick = uint32_t(std::llround(e.tick * scale));
+    }
+    song.tempo.build(rc.tempo);
     // Clone Hero's natural HOPO distance: 65/192 of a beat, or the song's own.
     const int hopoTicks = ini.hopoFrequency > 0 ? ini.hopoFrequency : ini.eighthNoteHopo ? res / 2 : res * 65 / 192;
     // Shorter notes have no sustain: GH1's 161 of 480 ticks, or the song's own.
     const int cutoff = ini.sustainCutoff > 0 ? ini.sustainCutoff : res * 161 / 480;
     const double shift = ini.delayMs + rc.offsetMs;
-    auto ms = [&](double tick) { return song.tempo.tickToMs(tick) + shift; };
+    auto ms = [&](double tick) { return song.tempo.tickToMs(tick * scale) + shift; };  // a chart tick's time
     int lastTick = 0, opens = 0, gems = 0;
     for (int d = 0; d < kDifficultyCount; ++d) {
         RawDiff& rd = rc.diffs[size_t(d)];
@@ -176,8 +186,8 @@ Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
             else if (c.force == RawNote::Toggle) hopo = !natural;
             if (c.tap) hopo = true;  // GH1 has no taps: the nearest is a HOPO
             Gem g;
-            g.tick = c.tick;
-            g.durationTicks = c.len;
+            g.tick = gameTick(c.tick);
+            g.durationTicks = gameTick(c.tick + c.len) - g.tick;
             g.ms = float(ms(c.tick));
             g.durationMs = std::trunc(float(ms(c.tick + c.len)) - g.ms);
             g.frets = c.frets;
@@ -188,7 +198,7 @@ Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
             prev = &prevChord;
             lastTick = std::max(lastTick, c.tick + c.len);
         }
-        for (const auto& [a, b] : rd.starPower) chart.phrases.push_back({a, b});
+        for (const auto& [a, b] : rd.starPower) chart.phrases.push_back({gameTick(a), gameTick(b)});
         for (size_t p = 0; p < chart.phrases.size(); ++p) {
             StarPhrase& ph = chart.phrases[p];
             for (size_t i = 0; i < chart.gems.size(); ++i) {
@@ -223,7 +233,7 @@ Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
     song.endMs = rc.endTick > lastTick ? float(ms(rc.endTick)) : float(ms(lastTick)) + 2000.0f;
     const int beatsTo = std::max(lastTick, rc.endTick) + 4 * res;
     for (int tick = 0; tick <= beatsTo; tick += res) {
-        const double measure = song.tempo.tickToMeasure(tick);
+        const double measure = song.tempo.tickToMeasure(tick * scale);
         song.beats.push_back({float(ms(tick)), std::abs(measure - std::round(measure)) < 1e-6});
     }
     if (opens) SDL_Log("ch: %s: %d open notes dropped (GH1 has none)", what, opens);
