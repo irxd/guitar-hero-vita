@@ -1,0 +1,66 @@
+diff --git a/gd-game-01/engine/src/render/track_renderer.cpp b/gd-game-01/engine/src/render/track_renderer.cpp
+--- a/gd-game-01/engine/src/render/track_renderer.cpp
++++ b/gd-game-01/engine/src/render/track_renderer.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: straight sustain tails built from three rows, and the fret buttons' animation set once when they share a pose.
+ // Modified by irxd on 2026-11-10: PS Vita: no track_fade screen grab (draw).
+ #include "render/track_renderer.h"
+ 
+@@ -9,6 +10,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstring>
+ #include <functional>
+ 
+ #include "data/bitmap.h"
+@@ -71,8 +73,19 @@
+                          uint8_t(std::lround(std::clamp(p.extra[3], 0.0f, 1.0f) * 255)), p.normal[0], p.normal[1], p.normal[2]});
+     };
+     // Rows at r, r + 4, ..., L - 4 (collapsed ones at 0), then L - 1 and the tip at L.
++#if defined(__vita__)
++    // PS Vita: the collapsed rows draw nothing, and without whammy the rows in
++    // between lie on the straight edges from the first to L - 1 (the same width
++    // and UVs): left out, the same tail is 3 rows instead of 32. Busy charts
++    // show 7 tails at a time, 0.12 ms each (hardware 2026-12-10).
++    const bool straight = len >= 4 && (!played || std::all_of(whammy_.begin(), whammy_.end(), [](float h) { return h == 0; }));
++    if (kRows > k) row(0, 1 + sample(0));
++    for (int i = 0; i < k; ++i) {
++        if (straight && !(i == 0 && kRows == k)) continue;
++#else
+     for (int i = 0; i < kRows - k; ++i) row(0, 1 + sample(0));
+     for (int i = 0; i < k; ++i) {
++#endif
+         float d = r + 4.0f * float(i);
+         float s = 1 + sample(d);
+         maxS = std::max(maxS, s);
+@@ -553,13 +566,27 @@
+         if (hitFlash && hitFlash[f] > lastFlash_[f] + 0.01f) hitAt_[f] = wall;
+         lastFlash_[f] = hitFlash ? hitFlash[f] : 0;
+     }
++#if defined(__vita__)
++    const char* posedAnim = nullptr;  // the pose gem_smasher has: the same for most lanes
++    float posedFrame = 0;
++#endif
+     for (int f = 0; f < 5; ++f) {
+         bool held = (player.heldFrets() & (1u << f)) || glow_[f];
+         float popFrame = (wall - popAt_[f]) * 0.03f, hitFrame = (wall - hitAt_[f]) * 0.03f;
++#if defined(__vita__)
++        const char* anim = popFrame >= 6 && hitFrame < 6 ? "gem_smasher_hit.tnm" : "gem_smasher.tnm";
++        const float frame = popFrame < 6 ? popFrame : hitFrame < 6 ? hitFrame : 5;
++        if (!posedAnim || std::strcmp(posedAnim, anim) != 0 || posedFrame != frame) {
++            posedAnim = anim, posedFrame = frame;
++            anims_->setFrame(anim, frame);
++            anims_->updateTransforms();
++        }
++#else
+         if (popFrame < 6) anims_->setFrame("gem_smasher.tnm", popFrame);
+         else if (hitFrame < 6) anims_->setFrame("gem_smasher_hit.tnm", hitFrame);
+         else anims_->setFrame("gem_smasher.tnm", 5);
+         anims_->updateTransforms();
++#endif
+         Mat4 at = translate(laneX(f), 0, 0);
+         sr_->drawMesh("smasher shadow.mesh", vp, at, {});
+         Opt smasher;
