@@ -58,6 +58,16 @@ bool readVag(const Disc& disc, uint64_t at, Bytes& out, uint64_t& next, bool sea
     return true;
 }
 
+// GD04_FRAMELOG: sound work on the game thread that takes long enough to lose a picture.
+struct SlowLog {
+    const char* what;
+    uint64_t t0 = SDL_GetTicksNS();
+    ~SlowLog() {
+        static const bool on = SDL_getenv("GD04_FRAMELOG") != nullptr;
+        if (const uint64_t ns = SDL_GetTicksNS() - t0; on && ns > 2'000'000) SDL_Log("slow sound: %s %.1f ms", what, double(ns) / 1e6);
+    }
+};
+
 }  // namespace
 
 Sfx::~Sfx() { close(); }
@@ -65,12 +75,24 @@ Sfx::~Sfx() { close(); }
 bool Sfx::open(std::string& error) {
     // Its own logical device, or the gd-engine-core output (audiodev::openFx).
     device_ = audiodev::openFx(error);
+    const SDL_AudioSpec src{SDL_AUDIO_S16, 1, 11025};
+    while (device_ && pool_.size() < kPool) {
+        SDL_AudioStream* s = SDL_CreateAudioStream(&src, nullptr);
+        if (!s) break;
+        if (!audiodev::bindFx(s)) {
+            SDL_DestroyAudioStream(s);
+            break;
+        }
+        pool_.push_back(s);
+    }
     return device_;
 }
 
 void Sfx::close() {
     stopAll();
     stopWorker();
+    for (SDL_AudioStream* s : pool_) audiodev::unbindFx(s), SDL_DestroyAudioStream(s);
+    pool_.clear();
     if (device_) audiodev::closeFx();
     device_ = false;
 }
@@ -165,6 +187,25 @@ void Sfx::fill(Job& job) {
     }
 }
 
+SDL_AudioStream* Sfx::takeStream(const SDL_AudioSpec& src, bool& bound) {
+    while (!pool_.empty()) {
+        SDL_AudioStream* s = pool_.back();
+        pool_.pop_back();
+        if (bound = SDL_SetAudioStreamFormat(s, &src, nullptr); bound) return s;
+        audiodev::unbindFx(s), SDL_DestroyAudioStream(s);
+    }
+    SDL_AudioStream* s = SDL_CreateAudioStream(&src, nullptr);
+    // Bound first: a stream made without an output format holds nothing until it has one.
+    bound = s && audiodev::bindFx(s);
+    return s;
+}
+
+// A bound stream nothing fills any more (its voice ended).
+void Sfx::giveStream(SDL_AudioStream* s) {
+    if (pool_.size() < 2 * kPool && SDL_ClearAudioStream(s)) return pool_.push_back(s);
+    audiodev::unbindFx(s), SDL_DestroyAudioStream(s);
+}
+
 void Sfx::stopWorker() {
     if (!worker_.joinable()) return;
     {
@@ -178,6 +219,7 @@ void Sfx::stopWorker() {
 }
 
 uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
+    const SlowLog slow{"play"};
     // GD04_SFXLOG=1: every sound asked for (development aid).
     static const bool log = SDL_getenv("GD04_SFXLOG") != nullptr;
     if (log) SDL_Log("sfx: play %s (%s)", qbkey::name(sample).c_str(), entries_.count(sample) ? "found" : "unknown");
@@ -192,7 +234,8 @@ uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
     const uint32_t id = nextVoice_++;
     if (!device_) return id;
     SDL_AudioSpec src{SDL_AUDIO_S16, e.channels, e.rate};
-    SDL_AudioStream* s = SDL_CreateAudioStream(&src, nullptr);
+    bool bound = false;
+    SDL_AudioStream* s = takeStream(src, bound);
     if (!s) return 0;
     // The voice's level: its own volume and pitch times its buss's (audio/sound_buss.h).
     Voice voice;
@@ -200,8 +243,6 @@ uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
     voice.bussIndex = soundBusses().index(buss);
     voice.volume = volume, voice.pitch = pitch > 0 ? pitch : 1;
     applyBuss(voice);
-    // Bound first: a stream made without an output format holds nothing until it has one.
-    const bool bound = audiodev::bindFx(s);
     if (!bound) ++stats_.lost;
     auto job = std::make_shared<Job>();
     job->entry = it->second, job->stream = s;
@@ -222,6 +263,7 @@ uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
 }
 
 uint32_t Sfx::playStream(const Disc& disc, const std::string& path, float volume, uint32_t buss, uint32_t sample) {
+    const SlowLog slow{"playStream"};
     auto msv = std::make_shared<MsvStream>();
     std::string err;
     const auto size = disc.size(path);
@@ -238,15 +280,16 @@ uint32_t Sfx::playStream(const Disc& disc, const std::string& path, float volume
     const uint32_t id = nextVoice_++;
     if (!device_) return id;
     SDL_AudioSpec spec{SDL_AUDIO_S16, msv->channels(), msv->rate()};
-    SDL_AudioStream* s = SDL_CreateAudioStream(&spec, nullptr);
+    bool bound = false;
+    SDL_AudioStream* s = takeStream(spec, bound);
     if (!s) return 0;
     Voice voice;
     voice.id = id, voice.stream = s, voice.sample = sample, voice.buss = buss;
     voice.bussIndex = soundBusses().index(buss);
     voice.volume = volume, voice.msv = std::move(msv);
     applyBuss(voice);
-    if (!audiodev::bindFx(s)) ++stats_.lost;
-    feed(voice);
+    if (!bound) ++stats_.lost;
+    { const SlowLog slowFeed{"playStream first feed"}; feed(voice); }
     SDL_Log("sfx: stream %s (%d ch, %d Hz, %.1f s) on %s", path.c_str(), voice.msv ? voice.msv->channels() : 0, spec.freq,
             voice.msv ? double(voice.msv->samples()) / double(spec.freq) : 0.0, qbkey::name(buss).c_str());
     voices_.push_back(std::move(voice));
@@ -349,6 +392,7 @@ void Sfx::applyBuss(Voice& v) {
 }
 
 void Sfx::update() {
+    const SlowLog slow{"update"};
     for (Voice& v : voices_) {
         applyBuss(v);  // the busses' fades
         if (!v.paused) feed(v);
@@ -359,10 +403,9 @@ void Sfx::update() {
         }
     }
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(),
-                                 [](const Voice& v) {
+                                 [this](const Voice& v) {
                                      if (v.paused || sounding(v)) return false;
-                                     audiodev::unbindFx(v.stream);
-                                     SDL_DestroyAudioStream(v.stream);
+                                     giveStream(v.stream);
                                      return true;
                                  }),
                   voices_.end());

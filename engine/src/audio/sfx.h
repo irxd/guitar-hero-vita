@@ -121,6 +121,13 @@ private:
     static bool sounding(const Voice& v);
     void applyBuss(Voice& v);
     void feed(Voice& v);
+    // Streams bound to the device for good and used again from voice to voice. Binding one and
+    // letting it go wait for SDL's audio thread, which on the Vita holds its lock until the buffer
+    // before has been played: up to 23 ms on the game thread for each sound.
+    static constexpr size_t kPool = 16;
+    SDL_AudioStream* takeStream(const SDL_AudioSpec& src, bool& bound);
+    void giveStream(SDL_AudioStream* s);
+    std::vector<SDL_AudioStream*> pool_;  // the free ones
     std::vector<Voice> voices_;
     uint32_t nextVoice_ = 1;
     Stats stats_;
