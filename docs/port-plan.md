@@ -640,5 +640,13 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   walk, crowd and stage peds on, average of 17 song lines, off -> on in the same build): z_video 43.6 -> 51.9 fps,
   z_budokan 46.2 -> 51.6, z_hell 46.3 -> 51.5; no crash. z_video's skinning 6.4 -> 2.5 ms. Not checked by ear: the
   sound while the workers run **[verify]**.
-  - Next: the draws. The band's 24 cost 2.3-2.7 ms (about 100 us each; about 0.8 ms more to upload), against about 11 us a
-    draw in vitaGL in GH Vita, which draws from VBOs: ours are client arrays that vitaGL copies. Then GH Vita's GL thread.
+- 2026-12-10 (later): **The characters' vertices in GL buffers** (`vita/gd04/render/gl_device.cpp`): a dynamic vertex buffer
+  whose whole contents are replaced goes to `glBufferData`, not a client array. For client arrays vitaGL finds each
+  draw's highest index by reading all its indices back (from the GPU's memory) and copies the vertices. A character's
+  meshes now share one buffer offset (`band_view.cpp`: their indices count from the buffer's start): vitaGL keeps an
+  interleaved attribute's offset in 16 bits, so one past 64 KB draws wrong (now logged), and each new offset makes a
+  vertex program. PC: `--chartest`'s 65 pictures identical. Hardware (as above): z_video 51.9 -> 57.7 fps, z_budokan
+  51.6 -> 58.1, z_hell 51.5 -> 57.4; z_video's band draws 2.4 -> 0.3 ms; no crash, the band right in screenshots.
+  - Left: the lowest 5 s are 46-53 fps. The largest parts now: the venue's meshes (2.7-7.8 ms), then the crowd (2.2-2.4),
+    the upload (0.6-1.0), the highway and HUD (1.7-2.1). Then GH Vita's GL thread. Not yet run: the other five
+    venues, a long session (a new buffer a character and frame: vitaGL's memory).

@@ -105,9 +105,9 @@ public:
 
 private:
     enum class Mode : uint8_t { Opaque, Blend, Add };
-    // The triangles of one state; their vertices and indices are their own ranges of the buffers.
+    // The triangles of one state; their indices are their own range, counted from firstVertex.
     struct Mesh {
-        uint32_t firstVertex = 0, vertexCount = 0, firstIndex = 0, indexCount = 0;
+        uint32_t firstVertex = 0, firstIndex = 0, indexCount = 0;
         gfx::TextureId diffuse;
         Mode mode = Mode::Opaque;
         bool clamp = false;

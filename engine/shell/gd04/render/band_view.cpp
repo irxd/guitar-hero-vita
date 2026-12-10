@@ -292,10 +292,14 @@ int BandView::add(gfx::RenderDevice& dev, const band::Model& model, std::string&
     std::stable_sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return (a.state.mode != Mode::Opaque) < (b.state.mode != Mode::Opaque); });
     std::vector<bool> taken(pieces.size());
     std::vector<uint16_t> idx;
+    // The vertex the indices count from: one for every mesh, as far as 16 bits reach. On the Vita a draw
+    // with another buffer offset than the last's costs a new vertex program, and 64 KB is its limit.
+    size_t window = 0;
     for (size_t i = 0; i < pieces.size(); ++i) {
         if (taken[i]) continue;
         Mesh out = pieces[i].state;
-        out.firstVertex = uint32_t(mem.src.size());
+        if (mem.src.size() - window + pieces[i].mesh->positions.size() > 0xFFFF) window = mem.src.size();
+        out.firstVertex = uint32_t(window);
         out.firstIndex = uint32_t(idx.size());
         for (size_t j = i; j < pieces.size(); ++j) {
             const scene::Mesh& m = *pieces[j].mesh;
@@ -322,7 +326,6 @@ int BandView::add(gfx::RenderDevice& dev, const band::Model& model, std::string&
             for (const auto& t : m.triangles())
                 for (uint32_t c : t) idx.push_back(uint16_t(base + c));
         }
-        out.vertexCount = uint32_t(mem.src.size()) - out.firstVertex;
         out.indexCount = uint32_t(idx.size()) - out.firstIndex;
         if (!out.indexCount) continue;
         stats_.triangles += out.indexCount / 3;

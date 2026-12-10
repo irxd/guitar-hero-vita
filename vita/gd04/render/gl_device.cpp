@@ -7,7 +7,8 @@
 //     std140 uniform blocks become plain uniforms, set member by member from the block's bytes;
 //   - sampler objects: each texture's own filter and wrap, changed when a draw asks for others;
 //     a texture with one level samples with the non-mipmapped filter (no GL_TEXTURE_MAX_LEVEL);
-//   - dynamic buffers stay in main RAM and are drawn as client arrays (vitaGL copies what a draw uses);
+//   - dynamic buffers stay in main RAM and are drawn as client arrays (vitaGL copies what a draw uses),
+//     but a vertex buffer whose whole contents are replaced (the skinned characters) is a GL buffer;
 //   - drawn straight to the screen: no internal-resolution frame, no display gamma pass (the 360's
 //     gamma ramp; the PS2 had none); no occlusion queries, no depth textures, no copyDepth;
 //   - BC1 / BC3 / BC5 are decoded to RGBA8 on the CPU; render targets are RGBA8 only.
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <regex>
 #include <string>
@@ -91,9 +93,10 @@ struct VTexture {
     bool stateSet = false;
 };
 struct VBuffer {
-    GLuint vbo = 0;            // static buffers
+    GLuint vbo = 0;            // static buffers, and streamed ones
     std::vector<uint8_t> cpu;  // dynamic buffers: drawn as client arrays
     bool dynamic = false;
+    bool streamed = false;  // a dynamic buffer whose contents are in `vbo`, not `cpu`
     bool index = false;
     size_t size = 0;
 };
@@ -477,6 +480,24 @@ void VitaDevice::updateBuffer(BufferId id, size_t offset, const void* data, size
     if (!b || size == 0) return;
     perf_.bufferBytes += size;
     if (b->dynamic) {
+        // All of it replaced: a GL buffer, new memory each time (vitaGL frees the old once the GPU is done
+        // with it). Drawn from client memory, vitaGL reads all of a draw's indices back from the GPU's
+        // memory to find the highest, and copies the vertices below it: ~100 us a draw of the band.
+        if (!b->index && offset == 0 && size == b->size) {
+            if (!b->vbo) glGenBuffers(1, &b->vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, b->vbo);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(size), data, GL_STREAM_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            b->streamed = true;
+            return;
+        }
+        if (b->streamed && offset > 0 && offset + size <= b->size) {
+            glBindBuffer(GL_ARRAY_BUFFER, b->vbo);
+            glBufferSubData(GL_ARRAY_BUFFER, GLintptr(offset), GLsizeiptr(size), data);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            return;
+        }
+        b->streamed = false;  // a write at 0 discards what was there
         if (offset + size > b->cpu.size()) b->cpu.resize(std::max(offset + size, b->cpu.size() * 2));
         std::memcpy(b->cpu.data() + offset, data, size);
         b->size = b->cpu.size();
@@ -767,12 +788,14 @@ void VitaDevice::draw(const DrawCall& c) {
     const uint8_t* base = nullptr;
     int first = c.first;
     const VBuffer* ib = buffers_.get(c.indices.id);
-    if (vb->dynamic) {
+    if (vb->dynamic && !vb->streamed) {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         base = vb->cpu.data() + c.vertexOffset;
         // Non-indexed: the pointers start at the first vertex, so vitaGL copies only the ones drawn.
         if (!ib) base += size_t(c.first) * c.layout->stride, first = 0;
     } else {
+        // vitaGL keeps an interleaved attribute's offset in 16 bits.
+        if (c.vertexOffset + size_t(c.layout->stride) > 0xFFFF) logOnce("draw: vertex offset past 64 KB in a GL buffer, drawn wrong");
         glBindBuffer(GL_ARRAY_BUFFER, vb->vbo);
         base = reinterpret_cast<const uint8_t*>(uintptr_t(c.vertexOffset));
     }
