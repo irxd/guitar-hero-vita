@@ -6,6 +6,7 @@
 #include "script/pc_strings.h"
 
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
@@ -918,7 +919,14 @@ void Vm::update(double dtMs) {
         if (r.finished || r.paused || r.busy) continue;
         if (!ready(r)) continue;
         r.busy = true;
+        // GD04_FRAMELOG: a script that takes long enough to lose a picture.
+        static const bool slowLog = SDL_getenv("GD04_FRAMELOG") != nullptr;
+        const uint64_t t0 = slowLog ? SDL_GetTicksNS() : 0;
+        const std::string at = slowLog && !r.frames.empty() ? qbkey::name(r.frames.back().code->name) : std::string();
         if (!step(r, 100000)) r.finished = true;
+        if (slowLog)
+            if (const uint64_t ns = SDL_GetTicksNS() - t0; ns > 3'000'000)
+                SDL_Log("slow script: %.1f ms %s (in %s)", double(ns) / 1e6, qbkey::name(r.name).c_str(), at.c_str());
         r.busy = false;
     }
     runs_.erase(std::remove_if(runs_.begin(), runs_.end(), [](const std::unique_ptr<ScriptRun>& r) { return r->finished; }),

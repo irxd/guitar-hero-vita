@@ -263,7 +263,16 @@ private:
             if (d.quit_) return 0;
             const uint64_t t0 = SDL_GetTicksNS();
             d.replay(d.lists_[d.playing_]);
-            d.replayNs_ += SDL_GetTicksNS() - t0;
+            const uint64_t ns = SDL_GetTicksNS() - t0;
+            d.replayNs_ += ns;
+            static const bool frameLog = std::getenv("GD04_FRAMELOG") != nullptr;
+            if (frameLog && ns > 18'000'000ull) {
+                std::string ops;
+                for (size_t i = 0; i < std::size(d.opNs_); ++i)
+                    if (d.opNs_[i] > 100'000) ops += " " + std::to_string(i) + ":" + std::to_string(d.opNs_[i] / 1000);
+                SDL_Log("gl thread: a frame of %.1f ms, its swap %.1f; worst: command %d (kind %d) %.1f ms; us by kind:%s", double(ns) / 1e6,
+                        double(d.swapNs_) / 1e6, d.worstAt_, d.worstOp_, double(d.worstNs_) / 1e6, ops.c_str());
+            }
             SDL_SignalSemaphore(d.done_);
         }
     }
@@ -271,6 +280,10 @@ private:
     void replay(CommandList& list) {
         uint8_t* p = list.data();
         uint8_t* const end = p + list.size();
+        static const bool timing = std::getenv("GD04_FRAMELOG") != nullptr;
+        uint64_t opStart = timing ? SDL_GetTicksNS() : 0;
+        int n = 0;
+        std::fill(std::begin(opNs_), std::end(opNs_), 0), worstNs_ = 0;
         while (p < end) {
             Header h;
             std::memcpy(&h, p, sizeof h);
@@ -306,9 +319,21 @@ private:
                 inner_->stageUniforms(a + aligned(sizeof size), size);
                 break;
             }
-            case Op::EndFrame: inner_->endFrame(); break;
+            case Op::EndFrame: {
+                const uint64_t t0 = SDL_GetTicksNS();
+                inner_->endFrame();
+                swapNs_ = SDL_GetTicksNS() - t0;
+                break;
+            }
             }
             p = a + h.bytes;
+            if (timing) {
+                const uint64_t now = SDL_GetTicksNS(), ns = now - opStart;
+                opStart = now;
+                opNs_[size_t(h.op)] += ns;
+                if (ns > worstNs_ && h.op != Op::EndFrame) worstNs_ = ns, worstOp_ = int(h.op), worstAt_ = n;
+                ++n;
+            }
         }
         list.clear();
     }
@@ -327,6 +352,9 @@ private:
     std::unordered_map<uint32_t, std::pair<int, int>> targetSizes_;
     uint64_t drawCalls_ = 0;
     uint64_t replayNs_ = 0, waitNs_ = 0, syncs_ = 0;  // since takePerf
+    uint64_t opNs_[16] = {}, worstNs_ = 0;
+    int worstOp_ = 0, worstAt_ = 0;
+    uint64_t swapNs_ = 0;                             // the last frame's
 };
 
 }  // namespace
