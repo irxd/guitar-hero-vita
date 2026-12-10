@@ -587,3 +587,9 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   5 s), 0-4 of them 22-27 ms late in the second half (scripts; not traced yet). Quitting still hitches (163 ms).
 - 2026-12-10 (later): The quit menu's SONG ENDED was drawn off the top left corner: `create_song_ended_menu` gives
   its position twice and the second wins; set to their sum (`fixMenuLayout`), in the red badge. PC screenshot.
+- 2026-12-10 (later): Hardware: a song peaks at 59 MB of the 224 MB heap, with 48 MB of VRAM and 67 MB of vitaGL RAM
+  free; the practice walk passes (gems within 7 ms, wall clock x speed within 40 ms); the boot walk passes (no
+  black frame). The freeze at song start is on the loading screen and before the 8 s intro: left (user: pause
+  and quit hitches not noticed either). `save.json.bak`: made by a rename (`vita/gd04/game/save.cpp`), and taken back
+  if save.json is missing [verify on hardware]. `^` in the PS2's texts marks words to keep on one line: not
+  drawn (`engine/src/data/font.cpp`).

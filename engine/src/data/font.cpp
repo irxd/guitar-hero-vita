@@ -223,6 +223,10 @@ Font parseFont(const uint8_t* data, size_t size) {
         o.baseline = o.height - ascent + rest;
         o.xOffset = o.advanceAdjust = 0;
     }
+    // The PS2's texts put '^' round words to keep on one line ("^memory card (8MB)(for
+    // PlayStation2)^"): a mark, not a letter. Nothing is drawn for it; the words may still wrap.
+    f.charMap['^'] = uint16_t(f.glyphs.size());
+    f.glyphs.emplace_back();
     return f;
 }
 
