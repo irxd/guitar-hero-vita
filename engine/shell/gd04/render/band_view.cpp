@@ -387,7 +387,7 @@ void BandView::lightsOf(const std::vector<uint32_t>& groups, const venue::Venue&
         const venue::Light& l = v.lights[k];
         if (std::find(groups.begin(), groups.end(), l.group ? l.group : K("none")) == groups.end()) continue;
         ++members;
-        if (!l.createdAtStart && !(l.createdOn && show.flag(l.createdOn))) continue;
+        if (!l.created(show)) continue;
         const venue::LightState& s = lights[k];
         float w = (0.299f * s.color[0] + 0.587f * s.color[1] + 0.114f * s.color[2]) * s.intensity;
         for (const auto& [name, scale] : customWeights_)

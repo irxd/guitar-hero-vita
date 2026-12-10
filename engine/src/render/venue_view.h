@@ -117,7 +117,7 @@ private:
     std::vector<Weight> weights_;             // lightshow_customweights
     std::vector<uint32_t> spotlights_;        // lightshow_spotlights: they light the band, not the venue
     float ambientBase_ = 20, ambientFactor_ = 0.5f, saturate_ = 0.8f;  // LightShow_TweakParams
-    enum class Mode : uint8_t { Opaque, Blend, Add, Subtract, Brighten };
+    enum class Mode : uint8_t { Opaque, Blend, Add, Subtract, Brighten, Scale };  // Scale: what is there x the alpha
     struct Item {
         uint32_t first = 0, count = 0;  // indices
         uint32_t vertexBase = 0;
@@ -215,7 +215,7 @@ private:
     const venue::Venue* v_ = nullptr;
     std::vector<gfx::TextureId> textures_;
     gfx::TextureId white_;
-    gfx::ProgramId program_, cutProgram_;  // cutProgram_: with the alpha test
+    gfx::ProgramId program_, cutProgram_, softProgram_;  // cutProgram_: with the alpha test; softProgram_: that, blended
     gfx::BufferId vb_, ib_;
     std::vector<Item> items_;              // the opaque ones first, those of one state together
     std::vector<const Item*> seen_;        // draw's list, kept for its memory

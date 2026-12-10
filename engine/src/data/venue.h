@@ -43,6 +43,10 @@ struct Node {
     uint32_t lightGroup = 0;  // key; qbkey("none") for most
     bool createdAtStart = false;
     uint32_t createdOn = 0;   // createdonprogress / createdfromvariable: a node flag (0: none)
+    uint32_t alsoOn = 0;      // PS2: a second flag, createdfromvariable next to createdonprogress: both must be on
+    template <class Show> bool created(const Show& show) const {
+        return createdAtStart || (createdOn && show.flag(createdOn) && (!alsoOn || show.flag(alsoOn)));
+    }
     const qb::Struct* st = nullptr;
 };
 
@@ -63,6 +67,10 @@ struct Light {
     bool vertexBake = false;         // a "_VC_" light (its name; lit at run time like any other) [C: 822BE020 makes no difference]
     bool createdAtStart = false;
     uint32_t createdOn = 0;
+    uint32_t alsoOn = 0;      // PS2: a second flag, createdfromvariable next to createdonprogress: both must be on
+    template <class Show> bool created(const Show& show) const {
+        return createdAtStart || (createdOn && show.flag(createdOn) && (!alsoOn || show.flag(alsoOn)));
+    }
     Vec3 prt[4]{};                   // a Prt light's coeff0..coeff3 (rgb): SH constant, then the three L1 terms
 };
 

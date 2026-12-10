@@ -73,7 +73,9 @@ void readNodes(Venue& v, const qb::Array& arr) {
         n.lightGroup = keyOf(st.find(K("lightgroup")));
         n.createdAtStart = hasFlag(st, K("createdatstart"));
         n.createdOn = keyOf(st.find(K("createdonprogress")));
-        if (!n.createdOn) n.createdOn = keyOf(st.find(K("createdfromvariable")));
+        const uint32_t variable = keyOf(st.find(K("createdfromvariable")));
+        if (!n.createdOn) n.createdOn = variable;
+        else n.alsoOn = variable;
         if (!n.name) continue;
         v.nodeIndex.emplace(n.name, v.nodes.size());
         v.nodes.push_back(n);
@@ -131,6 +133,7 @@ void readNodes(Venue& v, const qb::Array& arr) {
         l.vertexBake = lower.find("_vc_") != std::string::npos;
         l.createdAtStart = n.createdAtStart;
         l.createdOn = n.createdOn;
+        l.alsoOn = n.alsoOn;
         v.lights.push_back(l);
     }
 }

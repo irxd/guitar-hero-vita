@@ -71,6 +71,25 @@ void main() {
 }
 )";
 
+// The alpha test of what is blended and writes no depth: below the reference it adds nothing to the
+// picture, which is the same, without the discard.
+const char* kSoftFragment = R"(
+in vec4 vColor;
+in vec2 vUv;
+layout(std140) uniform GdVenueMat {
+    vec4 uMat;      // as kCutFragment's
+};
+uniform sampler2D sDiffuse;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(sDiffuse, vUv) * vColor;
+    float on = step(uMat.x, c.a);
+    if (uMat.y >= 0.0) c.a = uMat.y;
+    if (uMat.z > 0.5) c.rgb = vec3(c.a);
+    fragColor = c * on;
+}
+)";
+
 struct FrameUniforms {
     float viewProj[16];
     float group[VenueView::kMaxGroups][4];
@@ -111,11 +130,14 @@ void readGs(const ps2geom::Mesh& m, Item& it) {
     else if (A == 0 && B == 1) it.mode = Mode::Blend;
     else if (A == 0 && B == 2 && D == 1) it.mode = Mode::Add;
     else if (A == 2 && B == 0 && D == 1) it.mode = Mode::Subtract;
+    else if (A == 1 && B == 2 && D == 2) it.mode = Mode::Scale;
     else if (A == 1 && B == 2) it.mode = Mode::Brighten;
     if (it.mode != Mode::Opaque && C == 2) it.fixAlpha = float((m.alpha >> 32) & 0xFF) / 128.0f;
     // TEST_1: bit 0 the alpha test, 1..3 its function (5: >=), 4..11 its reference; 17..18 the
     // depth test (1: always, 2: >=).
     if ((m.test & 1) && ((m.test >> 1) & 7) >= 5) it.alphaRef = (float((m.test >> 4) & 0xFF) - 0.5f) / 128.0f;
+    // Blended, a test against all but nothing (the reference 1 most have) changes no picture: left out.
+    if (it.mode != Mode::Opaque && it.alphaRef < 0.02f) it.alphaRef = 0;
     it.depthTest = ((m.test >> 17) & 3) != 1;
 }
 
@@ -139,6 +161,13 @@ static gfx::ProgramDesc cutProgramDesc() {
     d.name = "venue cut";
     d.fragment = kCutFragment;
     d.uniformBlocks = {"GdVenueFrame", "GdVenueMat"};
+    return d;
+}
+
+static gfx::ProgramDesc softProgramDesc() {
+    gfx::ProgramDesc d = cutProgramDesc();
+    d.name = "venue soft";
+    d.fragment = kSoftFragment;
     return d;
 }
 
@@ -204,7 +233,8 @@ void VenueView::shutdown() {
     if (ib_) dev_->destroyBuffer(ib_);
     if (white_) dev_->destroyTexture(white_);
     if (cutProgram_) dev_->destroyProgram(cutProgram_);
-    cutProgram_ = {}, program_ = {}, vb_ = {}, ib_ = {}, white_ = {};
+    if (softProgram_) dev_->destroyProgram(softProgram_);
+    softProgram_ = {}, cutProgram_ = {}, program_ = {}, vb_ = {}, ib_ = {}, white_ = {};
     if (cardVb_) dev_->destroyBuffer(cardVb_);
     if (cardIb_) dev_->destroyBuffer(cardIb_);
     cardVb_ = {}, cardIb_ = {}, cardTexture_ = {};
@@ -230,7 +260,8 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
     cardKeys_ = crowd;
     program_ = dev.createProgram(programDesc(), error);
     if (program_) cutProgram_ = dev.createProgram(cutProgramDesc(), error);
-    if (!cutProgram_) return false;
+    if (cutProgram_) softProgram_ = dev.createProgram(softProgramDesc(), error);
+    if (!softProgram_) return false;
     stats_ = Stats{};
     const uint32_t whitePixel = 0xFFFFFFFFu;
     gfx::TextureDesc wd;
@@ -240,6 +271,7 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
 
     // The zone's dictionaries: each one's textures by (group, TEX0).
     auto& dicts = dicts_;
+    std::unordered_map<uint32_t, uint8_t> lowAlpha;  // a texture's lowest alpha
     const std::string pakPath = "DATA/COMPRESSED/ZONES/" + v.zone + ".pak.xen";
     try {
         const auto pak = Pak::shared(disc, pakPath);
@@ -256,6 +288,11 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
                     auto levels = t.texLevels();
                     id = dev.createTexture(t.desc(), levels.data(), err);
                     if (id) textures_.push_back(id);
+                    if (id && t.format == gfx::TexFormat::RGBA8) {
+                        uint8_t low = 255;
+                        for (size_t k = 3; k < t.levels[0].size(); k += 4) low = std::min(low, t.levels[0][k]);
+                        lowAlpha[id.id] = low;
+                    }
                 }
                 ids.push_back(id);
             }
@@ -274,7 +311,7 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
     groups_.assign(1, Group{});  // [0]: none
     tuned_ = false;
     std::vector<uint16_t> idx;
-    size_t noNode = 0, skipped = 0;
+    size_t noNode = 0, skipped = 0, noTest = 0, tested = 0;
     for (const venue::Part& part : v.parts) {
         if (!part.geom) continue;
         const ps2geom::Geom& g = *part.geom;
@@ -311,6 +348,15 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
                 if (!it.diffuse) ++stats_.missingTextures;
             }
             readGs<Item, Mode>(m, it);
+            // An alpha test everything passes: none (the plain program, which is much cheaper on the Vita's GPU).
+            if (it.mode == Mode::Opaque && it.alphaRef > 0) {
+                uint8_t low = 255;
+                for (uint32_t k = 0; k < m.vertexCount; ++k) low = std::min(low, verts[vBase + m.firstVertex + k].rgba[3]);
+                const auto t = lowAlpha.find(it.diffuse.id);
+                const float tex = !it.diffuse ? 1.0f : t != lowAlpha.end() ? float(t->second) / 255 : 0.0f;
+                (tex * float(low) * 1.9921875f / 255 >= it.alphaRef ? ++noTest : ++tested);
+                if (tex * float(low) * 1.9921875f / 255 >= it.alphaRef) it.alphaRef = 0;
+            }
             stats_.triangles += it.count / 3;
             ++stats_.meshes;
             if (it.node >= 0 && v.nodes[size_t(it.node)].cls == K("levelobject")) {
@@ -337,6 +383,8 @@ bool VenueView::init(gfx::RenderDevice& dev, const Disc& disc, const venue::Venu
             items_.push_back(it);
         }
     }
+    SDL_Log("venue %s: %llu solid meshes with an alpha test, %llu that need none", v.zone.c_str(), static_cast<unsigned long long>(tested),
+            static_cast<unsigned long long>(noTest));
     for (const venue::Part& part : v.parts) {
         if (!part.geom) continue;
         for (const ps2geom::Sprite& sp : part.geom->sprites) {
@@ -497,7 +545,7 @@ void VenueView::groupColors(const std::vector<venue::LightState>& lights, const 
         const venue::LightState* ambient = nullptr;
         for (const size_t k : groups_[gi].lights) {
             const venue::Light& l = v_->lights[k];
-            if (!l.createdAtStart && !(l.createdOn && show.flag(l.createdOn))) continue;
+            if (!l.created(show)) continue;
             ++live;
             const venue::LightState& s = lights[k];
             float w = (0.299f * s.color[0] + 0.587f * s.color[1] + 0.114f * s.color[2]) * s.intensity;
@@ -587,7 +635,7 @@ void VenueView::draw(const venue::CamPose& cam, const std::vector<venue::LightSt
             const venue::Node& n = v_->nodes[size_t(it.node)];
             const int vis = visible_ ? visible_(n.name) : -1;
             if (vis == 0) continue;
-            if (vis < 0 && !n.createdAtStart && !(n.createdOn && show.flag(n.createdOn))) continue;
+            if (vis < 0 && !n.created(show)) continue;
             if (it.dynamic) {
                 const DynMesh& dm = dyn_[it.dynMesh];
                 if (dm.flare) continue;  // a projector's spot: drawProjectors
@@ -625,7 +673,7 @@ void VenueView::draw(const venue::CamPose& cam, const std::vector<venue::LightSt
 void VenueView::drawItem(const Item& it, gfx::BufferId vb, size_t vertexOffset, gfx::BufferId ib, int first, int count) {
     const bool cut = it.alphaRef > 0 || it.fixAlpha >= 0 || it.mode == Mode::Brighten;
     gfx::DrawCall c;
-    c.program = cut ? cutProgram_ : program_;
+    c.program = !cut ? program_ : it.mode == Mode::Opaque ? cutProgram_ : softProgram_;
     c.layout = &layout();
     c.vertices = vb, c.vertexOffset = vertexOffset;
     c.indices = ib, c.first = first, c.count = count;
@@ -640,6 +688,7 @@ void VenueView::drawItem(const Item& it, gfx::BufferId vb, size_t vertexOffset, 
     case Mode::Blend: s.src = gfx::BlendFactor::SrcAlpha, s.dst = gfx::BlendFactor::InvSrcAlpha; break;
     case Mode::Add: s.src = gfx::BlendFactor::SrcAlpha, s.dst = gfx::BlendFactor::One; break;
     case Mode::Subtract: s.src = gfx::BlendFactor::SrcAlpha, s.dst = gfx::BlendFactor::One, s.op = gfx::BlendOp::ReverseSubtract; break;
+    case Mode::Scale: s.src = gfx::BlendFactor::Zero, s.dst = gfx::BlendFactor::SrcAlpha; break;
     case Mode::Brighten: s.src = gfx::BlendFactor::DstColor, s.dst = gfx::BlendFactor::One; break;
     }
     const MatUniforms mu{{it.alphaRef, it.fixAlpha, it.mode == Mode::Brighten ? 1.0f : 0.0f, 0}};
@@ -754,7 +803,7 @@ void VenueView::placeProps(const venue::CamPose&, const venue::LightShow& show) 
     }
     auto shown = [&](const venue::Node& n) {
         const int vis = visible_ ? visible_(n.name) : -1;
-        return vis < 0 ? n.createdAtStart || (n.createdOn && show.flag(n.createdOn)) : vis > 0;
+        return vis < 0 ? n.created(show) : vis > 0;
     };
     auto inView = [&](const float* c, float r) {
         for (const auto& p : planes_)
