@@ -3,7 +3,7 @@
 Our description of the venue geometry on the GH3 PS2 disc (`SLUS_216.72`), worked out from the data.
 Reader: `engine/src/data/ps2_geom.cpp`; check tool: `tools/ps2/geom.py`. Checked on the ten zones' files:
 every packet parses to its end and every textured mesh finds its texture. Textures: `docs/ps2-textures.md`.
-`.skin`, `.ske` and `.ska` (characters) are not described yet.
+Characters: `engine/src/data/ps2_skin.cpp` (`.skin`), `anim.cpp` (`.ske`, `.ska`); every file of the disc parses.
 
 ## Zone paks
 
@@ -87,3 +87,41 @@ geometry's vertex colours are multiplied by it (0x1AA350; 128 = 1.0):
 
 Constants from `LightShow_TweakParams` (default; z_wikker and z_budokan have their own). A snapshot's r, g, b are halved
 (0..127.5).
+
+**Characters** (0x154A00-0x154DF4): the group's ambient part (before the average is added) x
+LightShow_CharacterAmbientWeight, plus its four brightest Dir and Spot lights, each along its direction (N.L; a spot
+too), times LightShow_CharacterLightWeights by rank, clamped to 255. The VU program was not read: N.L and the plain sum [I].
+
+## Skins
+
+`.skin`: u32 1, mesh count, material count, file size - 0x10; a sphere at 0x10; at 0x20 a key and the mesh count.
+
+- Materials, 0x40 bytes each from 0x28: flags, key, ALPHA low / high, ...; +0x20 the texture's key in the pak's `.stex`; a group.
+- Meshes, 0x50 bytes each at 0x30 + 0x40 x materials: +8 the material's key, +12 the packet's file offset, +0x30 a sphere.
+
+A packet: the DMA tag, a DIRECT with the GS registers (ALPHA, TEST, CLAMP, TEX0), then batches ending in MSCNT:
+
+- the header list (V4-8, V3-8 or V2-8): groups of vertices `{3 x count, matrix places...}` (three-bone ones first,
+  then two, then one; **the vertices come in the reverse order of the groups**), `{x, 0}`, matrix loads
+  `{place, 1 + 3 x bone}` (they stay for the next batches), `{header length, flag}`;
+- V3-16 positions / 4096; V3-8 normals / 127; V4-16 `u, v` / 4096 and two strip places: bits 0-9 the VU address, 10-14 a
+  weight / 32, 15: no triangle ends there. The same place twice: the first word's bit 15 counts. Third weight = 1 - the others;
+- the tail, V4-16 pairs: the strip's GIF tag `{count | 0x8000, address}` and copies `{from, to}` of places, also from the batch before.
+
+There are no vertex colours.
+
+## Skeletons and animation
+
+`.ske` is the 360's, little-endian, in `zones/global` (25). `.ska`: u32 0x28, u32 flags, f32 duration, u8 0, u8 bones, u16
+rotation keys, u16 translation keys, u16 0, 5 x -1, u32 rotation bytes, u32 translation bytes; at 0x30 a u16 of
+rotation bytes per bone, then of translation bytes per bone; with flag 0x80000 a bone mask; the keys.
+
+- Rotation key: u16 w (0x8000: the quaternion's w is negative [I]; 0x4000: short). Long: time in the low 14 bits, 3 x
+  s16 / 32768. Short: time in the low 11 bits; with none of 0x3800 set one byte picks x, y, z from `anims/standardkeyq.bin`
+  (256 x 4 s16), else each set bit (0x2000 x, 0x1000 y, 0x800 z) is a byte picking the table's 4th s16, the others s16.
+  Flag 0x100: the time is a u16 before the key.
+- Translation key: u8 (0x40: time in the low 6 bits, else a u16 time follows), 3 x s16 / 256, from the bind translation.
+- Flag 0x200: a difference clip.
+
+A song's guitarist uses `pak/models/full_anims/<name>_full/<name>_full_anims.pak` (the small `*_anims.pak` holds
+the menus' 13). `perm_anims.pak` is empty, there are no `.rag` files, and the fret hand's `..._fret_*_d` clips are not on the disc.

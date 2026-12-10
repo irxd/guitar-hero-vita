@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified for the GH3 PS2 reimplementation (gh3-vita) on 2026-12-09: parse() also reads our material-link
-// member (data/ps2_materials.h) and returns an empty scene for the PS2's own model formats (read in Phase P4),
-// so a PS2 pak's textures still load; the 360 parser is unchanged (parse360).
+// member (data/ps2_materials.h) and the PS2's .skin (data/ps2_skin.h), and returns an empty scene for its other model
+// formats, so a PS2 pak's textures still load; the 360 parser is unchanged (parse360).
 #include "data/scene.h"
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 
 #include "data/bytes.h"
 #include "data/ps2_materials.h"
+#include "data/ps2_skin.h"
 
 #include <SDL3/SDL_log.h>
 #include <atomic>
@@ -559,10 +560,10 @@ Scene parse(const uint8_t* data, size_t size, Kind kind) {
     }
     // The 360 scene format (header words 1..7 = 0xFAAABACA, big-endian; never on the PS2 disc).
     if (size >= 0x30 && View{data, size}.u32(4) == 0xFAAABACAu) return parse360(data, size, kind);
-    // The PS2's own models (.skin / .mdl / .geom: VU1 packets) are read in Phase P4. Until then an
-    // empty scene: nothing drawn for it, and the pak's textures still load (a throw here dropped them).
+    if (ps2skin::isSkin(data, size)) return ps2skin::parse(data, size);
+    // A venue's or prop's geometry (.geom, .mdl) is data/ps2_geom.h's; here an empty scene, so the pak's textures still load.
     static std::atomic<bool> logged{false};
-    if (!logged.exchange(true)) SDL_Log("scene: PS2 models are not read yet (Phase P4): drawn empty");
+    if (!logged.exchange(true)) SDL_Log("scene: a PS2 model that is not a skin: drawn empty");
     Scene sc;
     sc.kind = kind;
     return sc;

@@ -610,3 +610,11 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   with their glows and beams, the spots on the floor, sprites, moving objects, particle textures (the zone paks'
   `.pimg`). Fixed on the way: level objects were drawn at the origin instead of at their node; the z_hell puppet
   scripts hung the load. PC: all eight venues run, 56-155 draws a frame without the band. Hardware: not measured yet.
+- 2026-12-10 (later): **The band** (`docs/ps2-models.md` "Skins", "Skeletons and animation";
+  `engine/src/data/ps2_skin.cpp`, `anim.cpp`, `engine/shell/gd04/data/band.cpp`, `render/band_view.cpp`). PC: gd04's
+  `--chartest` loads, animates and draws all 80 bodies and 117 instruments on the disc; the band plays in all eight
+  venues, and a quick-play song runs to the end with it. Skinned and lit on the CPU (about 13,000 vertices a song).
+  Deviations: no shadows; hair and chains do not swing (no `.rag` on the PS2 disc). `--chartest` still reports 4
+  failures: 2 guitars' textures that are not found (Firebird sunburst, Star sky blue), and the "framed" singer cameras
+  in z_budokan and z_wikker (songs without a singer there). The fret hand does not slide along the neck (no clips).
+  Hardware: installed, not measured yet.
