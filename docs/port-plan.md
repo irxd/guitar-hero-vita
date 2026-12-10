@@ -512,7 +512,7 @@ Alternatives:
 - No Vulkan upscalers (FSR/DLSS), no HDR, no MIDI input, no launcher
 - Post-FX off by default
 - Button play instead of guitar
-- Rear touchpad: never a screen touch; optional Rear Touch Strum (off by default, patch 0036)
+- Rear touchpad: never a screen touch; Rear Touch Strum (patch 0036; on by default since 0076)
 - Joypad mode: a strum plays the held frets again when that hits a note, never a miss (patch 0039); the original ignores strums there
 - Custom Songs (gd01 1.1.16) lists Clone Hero song folders from `ux0:data/ghvita/songs/` instead of other GH / Rock Band discs (`vita/src/foreign_songs_vita.cpp`, `ch_songs.cpp`; issue #5). Other games' discs need gd-engine-core's readers; planned after Clone Hero (user, 2026-12-08)
 - CHD disc images (gd01 1.1.14, #112) left out: `vita/src/chd_stub.cpp` recognises a .chd and logs that it is unsupported; use an .iso. Would need gd-engine-core platform + libchdr (lzma / zstd) and a hunk-decode cost check on the A9
@@ -706,4 +706,5 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 - 2026-12-10: **Animation speed and button prompts** (user, before v0.3.1).
   - Characters too fast for a moment: they move by the beat, the disc's songs over 200 BPM carry half tempo events, charts have none and some spike (Tom Sawyer 165 -> 330+ BPM at 129, 138 and 248 s). **Patch 0074**: half speed above 200, a quarter above 400, no pose jump; fast clips from an average of 140 BPM. On hardware the scale changed at those three places and back within a second (temporary log).
   - Menu prompts as PS buttons (**patch 0075**), as in the user's GH3 port; Triangle is the menus' yellow fret. Screenshots checked on hardware: main menu, setlist, Custom Songs. User: buttons and pause menu look good.
-  - Then (user, patch 0075): a gamepad's frets do nothing in the menus, only the buttons shown; a controller set to Guitar (Gamepads screen; SDL on the Vita cannot tell guitars) keeps frets and fret icons, following the controller last used. `Scene::kSpareObjects` 8 -> 16: the help bar's icons had used all 8 and the yellow fret was a white square. Both icon sets checked on hardware (the guitar one with a temporary switch). [verify] gamepad frets ignored (user), a real guitar.
+  - Then (user, patch 0075): a gamepad's frets do nothing in the menus, only the buttons shown; a controller set to Guitar (Gamepads screen; SDL on the Vita cannot tell guitars) keeps frets and fret icons, following the controller last used. `Scene::kSpareObjects` 8 -> 16: the help bar's icons had used all 8 and the yellow fret was a white square. Both icon sets checked on hardware (the guitar one with a temporary switch). Gamepad frets ignored: user, "all works". [verify] a real guitar.
+- 2026-12-10: Shake for Whammy and Rear Touch Strum on by default (user; **patch 0076**); Enhanced Settings' texts name the PS Vita and the credits name irxd (**patch 0077**).

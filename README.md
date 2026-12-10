@@ -63,8 +63,8 @@ Working on the Vita:
 - Whammy on either analog stick; Star Power on Select
 - An external controller (a DualShock or DualSense through ds34vita) plays alongside the
   Vita's own buttons: both control player 1. Its L2 / R2 work (Layout 3 uses them)
-- Optional: tap the rear touchpad to strum (Enhanced Settings → Rear Touch Strum) and shake
-  the Vita for whammy (Shake for Whammy), both off by default
+- Tap the rear touchpad to strum and shake the Vita for whammy, both on by default (Enhanced
+  Settings → Rear Touch Strum, Shake for Whammy)
 - LiveArea art and bubble icon ("GH Vita")
 - Memory stays stable however many songs you play
 - Movies (intro and in-game videos) play in sync with their sound at their full 30

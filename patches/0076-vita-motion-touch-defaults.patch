@@ -1,0 +1,25 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: Shake for Whammy and Rear Touch Strum on by default.
+ // Modified by irxd on 2026-12-10: PS Vita: Clone Hero songs: characters move at a natural speed whatever the chart's tempo.
+ // Modified by irxd on 2026-11-10: PS Vita Enhanced Settings profile (profileValues).
+ // Modified by irxd on 2026-11-10: PS Vita: no Enhanced Settings backdrop venue (loadBackdrop).
+@@ -220,10 +221,11 @@
+     // (56 on average), so it is off by default; 30 FPS with it on is steady.
+     // Busier stages drop at 60 even without the crowd (Sharp Dressed Man ~52
+     // FPS), so a fresh install starts in 60 FPS Light (59.9 there; user's
+-    // call, 2026-12-08); existing settings are kept.
++    // call, 2026-12-08); existing settings are kept. Shake for Whammy and
++    // Rear Touch Strum on (user's call, 2026-12-10).
+     for (auto& [k, v] : std::map<std::string, Json>{{"screen_mode", t("fullscreen")}, {"max_fps", t("light")}, {"internal_res", t("448")},
+-                                                    {"bokeh", t("none")}, {"crowd", b(false)}, {"shake_whammy", b(false)},
+-                                                    {"button_layout", t("1")}, {"rear_strum", b(false)}})
++                                                    {"bokeh", t("none")}, {"crowd", b(false)}, {"shake_whammy", b(true)},
++                                                    {"button_layout", t("1")}, {"rear_strum", b(true)}})
+         d[k] = v;
+     // Sharper Text & Sprites stays off (upstream's fleet default turned it on
+     // in 1.1.16): it builds upscaled copies of the menu textures, and video
