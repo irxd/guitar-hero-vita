@@ -269,7 +269,9 @@ Input::Bindings Input::defaults(Profile p) {
             set(C::Blue, {btn(SDL_GAMEPAD_BUTTON_EAST)});
             set(C::Orange, {btn(SDL_GAMEPAD_BUTTON_SOUTH)});
         }
-        set(C::Whammy, {axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_LEFTX), axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_RIGHTX)});
+        // Either stick, pushed any way (the PS2's whammy script reads how far, not which way).
+        set(C::Whammy, {axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_LEFTX), axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_LEFTY),
+                        axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_RIGHTX), axis(Kind::AxisAny, SDL_GAMEPAD_AXIS_RIGHTY)});
         set(C::Gyro, {btn(SDL_GAMEPAD_BUTTON_BACK)});
         break;
 #endif

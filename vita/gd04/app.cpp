@@ -68,6 +68,9 @@
 // status. Nothing here is GH3 behaviour yet.
 namespace {
 
+// The furthest the whammy went in the song now playing (logged at its end).
+float whammyPeak_ = 0;
+
 constexpr uint64_t kMinFrameNs = 4'000'000;  // ~250 fps cap without vsync (offscreen tests)
 
 bool envOn(const char* name) {
@@ -1484,6 +1487,7 @@ void App::frame() {
         } else if (input_.analogWhammy() || input_.shakeWhammyActive()) {
             song_->setWhammy(0, std::max(input_.whammyValue(), input_.whammyValue(0)));
         }
+        whammyPeak_ = std::max(whammyPeak_, std::max(input_.whammyValue(), input_.whammyValue(0)));
         const bool more = song_->frame(canvas_, mixer_, textures_.get());
         if (front_) front_->songClockMs = song_->songMs();
         if (front_ && song_->syncCheck().measured) {
@@ -1524,6 +1528,8 @@ void App::frame() {
             const bool outro = front_->songOutro;
             front_->songKill = false, front_->songPaused = false, front_->songPlaying = false, front_->songOutro = false;
             if (hooks_) hooks_->end(!outro);
+            SDL_Log("vita: whammy: the stick's furthest in this song %.2f (analog %d)", double(whammyPeak_), int(input_.analogWhammy()));
+            whammyPeak_ = 0;
             song_.reset();
             mixer_.stop();
             input_.setInGame(false);
