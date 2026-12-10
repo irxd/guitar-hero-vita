@@ -75,9 +75,11 @@ Song loadSong(const SongInfo& info);
 Song songFromChart(const std::string& chartText, const IniInfo& ini);
 Song songFromMidi(const MidiFile& midi, const IniInfo& ini);
 
-// The song's stems mixed as one PcmSource: two channels per stem of
-// stemNames() present at scan time (mono doubled, beyond two dropped), in
-// the order of SongInfo::pans / cores. Null when no stem opens.
+// The song's stems as one PcmSource: with a guitar stem and others, the
+// guitar in channels 0-1 (muted on a miss) and the others mixed in 2-3; else
+// all mixed in 0-1 (mono doubled, beyond two channels dropped), as
+// SongInfo::pans / cores say. Decoded ahead on a thread of its own. Null when
+// no stem opens.
 std::unique_ptr<PcmSource> openAudio(const SongInfo& info);
 
 }  // namespace ch

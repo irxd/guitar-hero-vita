@@ -9,6 +9,9 @@
 #include <SDL3/SDL.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#if defined(__vita__)
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -505,21 +508,25 @@ void saveMp3Index(const std::string& key, const Mp3Index& idx) {
     }
 }
 
+bool isGuitarStem(const std::string& file) { return lower(file).rfind("guitar.", 0) == 0; }
+
 bool endsWith(const std::string& s, const char* ext) {
     const size_t n = std::strlen(ext);
     return s.size() >= n && s.compare(s.size() - n, n, ext) == 0;
 }
 
-// The song's stems mixed in fixed pairs of channels (see ch_songs.h); each
-// stem is Ogg Vorbis (stb_vorbis), Opus (opusfile, always 48 kHz), MP3
+// The song's stems as one or two pairs of channels (see ch_songs.h): with
+// `guitarApart`, the guitar stem in the first and the others mixed in the
+// second; else all mixed in one. Each stem is Ogg Vorbis (stb_vorbis), Opus (opusfile, always 48 kHz), MP3
 // (dr_mp3, with a seek table) or WAV (dr_wav).
 class StemSource final : public PcmSource {
 public:
-    StemSource(const SongFiles& files, const std::vector<std::string>& names) {
+    StemSource(const SongFiles& files, const std::vector<std::string>& names, bool guitarApart) : pairs_(guitarApart ? 2 : 1) {
         for (const std::string& name : names) {
             Stem s;
             s.name = name;
-            if (!name.empty()) open(files, s);
+            s.pair = guitarApart && !isGuitarStem(name) ? 1 : 0;
+            open(files, s);
             stems_.push_back(std::move(s));
         }
         if (rate_ == 0) rate_ = 44100;
@@ -532,15 +539,16 @@ public:
             if (s.open()) return true;
         return false;
     }
-    int channels() const override { return 2 * int(stems_.size()); }
+    int channels() const override { return 2 * pairs_; }
     int sampleRate() const override { return rate_; }
     uint64_t lengthFrames() const override { return length_; }
     void decode(float* const* out, int frames) override {
         const uint64_t t0 = SDL_GetTicksNS();
-        for (size_t i = 0; i < stems_.size(); ++i) {
-            Stem& s = stems_[i];
-            float* left = out[2 * i];
-            float* right = out[2 * i + 1];
+        for (int c = 0; c < 2 * pairs_; ++c) std::fill(out[c], out[c] + frames, 0.0f);
+        left_.resize(std::max(left_.size(), size_t(frames)));
+        right_.resize(left_.size());
+        float *left = left_.data(), *right = right_.data();
+        for (Stem& s : stems_) {
             int got = 0;
             if (s.vorbis) {
                 float* bufs[2] = {left, right};
@@ -549,8 +557,8 @@ public:
             } else if (s.open()) {
                 got = decodeInterleaved(s, left, right, frames);
             }
-            std::fill(left + got, left + frames, 0.0f);
-            std::fill(right + got, right + frames, 0.0f);
+            float *l = out[2 * s.pair], *r = out[2 * s.pair + 1];
+            for (int i = 0; i < got; ++i) l[i] += left[i], r[i] += right[i];
         }
         pos_ += uint64_t(frames);
         // The decode cost, once per 10 s of audio.
@@ -584,7 +592,7 @@ private:
         std::vector<drmp3_seek_point> seekPoints;  // bound to mp3
         std::FILE* file = nullptr;                 // mp3 / wav's (the others own theirs)
         bool indexCached = false;                  // mp3: its index came from the cache
-        int channels = 0;
+        int channels = 0, pair = 0;
         uint64_t length = 0;
         bool open() const { return vorbis || opus || mp3 || wav; }
     };
@@ -716,10 +724,153 @@ private:
     }
 
     std::vector<Stem> stems_;
-    std::vector<float> interleaved_;
+    std::vector<float> interleaved_, left_, right_;
+    int pairs_ = 1;
     int rate_ = 0;
     uint64_t length_ = 0, pos_ = 0;
     uint64_t decodeNs_ = 0, decodedFrames_ = 0;
+};
+
+// A source decoded ahead on its own thread, so the audio callback only
+// copies. A song of 8 Opus stems (Neversoft's and Harmonix's charts: the
+// drums alone are four) costs the Vita ~0.5 s per second of audio, in bursts
+// that overran the callback's 23 ms, with memory card reads among them: the
+// song stuttered. decode() waits only when the thread has fallen behind.
+class ReadAhead final : public PcmSource {
+public:
+    static std::unique_ptr<PcmSource> wrap(std::unique_ptr<PcmSource> src) {
+        std::unique_ptr<ReadAhead> r(new ReadAhead());
+        r->channels_ = src->channels(), r->rate_ = src->sampleRate(), r->length_ = src->lengthFrames();
+        r->ring_.assign(size_t(r->channels_), std::vector<float>(kFrames));
+        r->lock_ = SDL_CreateMutex();
+        r->cond_ = SDL_CreateCondition();
+        if (!r->lock_ || !r->cond_) return src;
+        r->src_ = std::move(src);
+        const SDL_PropertiesID props = SDL_CreateProperties();
+        SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void*>(&ReadAhead::threadMain));
+        SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, r.get());
+        SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "ghvita song audio");
+        SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 256 * 1024);  // the decoders' arrays are on the stack
+        r->thread_ = SDL_CreateThreadWithProperties(props);
+        SDL_DestroyProperties(props);
+        if (!r->thread_) {
+            SDL_Log("ch: no audio thread (%s); the song decodes in the audio callback", SDL_GetError());
+            return std::move(r->src_);
+        }
+        return r;
+    }
+    ~ReadAhead() override {
+        if (thread_) {
+            SDL_LockMutex(lock_);
+            quit_ = true;
+            SDL_BroadcastCondition(cond_);
+            SDL_UnlockMutex(lock_);
+            SDL_WaitThread(thread_, nullptr);
+        }
+        if (cond_) SDL_DestroyCondition(cond_);
+        if (lock_) SDL_DestroyMutex(lock_);
+    }
+    int channels() const override { return channels_; }
+    int sampleRate() const override { return rate_; }
+    uint64_t lengthFrames() const override { return length_; }
+    void decode(float* const* out, int frames) override {
+        SDL_LockMutex(lock_);
+        for (int done = 0; done < frames;) {
+            if (count_ == 0) {
+                const uint64_t t0 = SDL_GetTicksNS();
+                while (count_ == 0) SDL_WaitCondition(cond_, lock_);
+                ++waits_, waitNs_ += SDL_GetTicksNS() - t0;
+            }
+            const size_t n = std::min({size_t(frames - done), count_, kFrames - read_});
+            for (size_t c = 0; c < ring_.size(); ++c) std::copy_n(ring_[c].data() + read_, n, out[c] + done);
+            read_ = (read_ + n) % kFrames, count_ -= n, pos_ += n, done += int(n);
+        }
+        low_ = std::min(low_, count_);
+        SDL_BroadcastCondition(cond_);
+        SDL_UnlockMutex(lock_);
+    }
+    // Returns with the sound there (the preview worker seeks before the mixer does).
+    void seek(uint64_t frame) override {
+        SDL_LockMutex(lock_);
+        if (frame != pos_) {
+            pos_ = seekTo_ = frame;
+            seeking_ = true;
+            read_ = count_ = 0;
+            SDL_BroadcastCondition(cond_);
+        }
+        while (count_ == 0) SDL_WaitCondition(cond_, lock_);
+        SDL_UnlockMutex(lock_);
+    }
+
+private:
+    static constexpr size_t kFrames = 1u << 17;  // 2.7 s at 48 kHz (2 MB for 4 channels)
+    static constexpr size_t kChunk = 2048;       // divides kFrames
+    ReadAhead() = default;
+    static int SDLCALL threadMain(void* self) {
+#if defined(__vita__)
+        // The game's thread is on core 0, the GL thread on core 2.
+        sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
+#endif
+        static_cast<ReadAhead*>(self)->run();
+        return 0;
+    }
+    void run() {
+        std::vector<std::vector<float>> chunk(ring_.size(), std::vector<float>(kChunk));
+        std::vector<float*> ptr;
+        for (auto& c : chunk) ptr.push_back(c.data());
+        uint64_t reported = 0;
+        SDL_LockMutex(lock_);
+        while (!quit_) {
+            if (seeking_) {
+                seeking_ = false;
+                const uint64_t to = seekTo_;
+                SDL_UnlockMutex(lock_);
+                src_->seek(to);
+                SDL_LockMutex(lock_);
+                continue;
+            }
+            if (kFrames - count_ < kChunk) {
+                SDL_WaitCondition(cond_, lock_);
+                continue;
+            }
+            SDL_UnlockMutex(lock_);
+            src_->decode(ptr.data(), int(kChunk));
+            SDL_LockMutex(lock_);
+            if (seeking_) continue;  // that chunk is from before the seek
+            size_t at = (read_ + count_) % kFrames;
+            for (size_t i = 0; i < kChunk;) {
+                const size_t n = std::min(kChunk - i, kFrames - at);
+                for (size_t c = 0; c < ring_.size(); ++c) std::copy_n(chunk[c].data() + i, n, ring_[c].data() + at);
+                at = (at + n) % kFrames, i += n;
+            }
+            count_ += kChunk;
+            SDL_BroadcastCondition(cond_);
+            if (gPeriodicLogs && pos_ >= reported + uint64_t(rate_) * 10) {
+                reported = pos_;
+                const int low = int(low_ * 1000 / size_t(rate_)), waits = waits_, waitMs = int(waitNs_ / 1000000);
+                low_ = kFrames, waits_ = 0, waitNs_ = 0;
+                SDL_UnlockMutex(lock_);
+                SDL_Log("ch audio: read ahead: lowest %d ms, %d waits (%d ms)", low, waits, waitMs);
+                SDL_LockMutex(lock_);
+            }
+        }
+        SDL_UnlockMutex(lock_);
+    }
+
+    std::unique_ptr<PcmSource> src_;  // the thread's
+    int channels_ = 0, rate_ = 0;
+    uint64_t length_ = 0;
+    SDL_Thread* thread_ = nullptr;
+    SDL_Mutex* lock_ = nullptr;
+    SDL_Condition* cond_ = nullptr;  // sound arrived / was taken / seek / quit
+    // Under lock_:
+    std::vector<std::vector<float>> ring_;
+    size_t read_ = 0, count_ = 0;
+    uint64_t pos_ = 0, seekTo_ = 0;  // the next frame decode() gives
+    bool seeking_ = false, quit_ = false;
+    size_t low_ = kFrames;  // since the last log line
+    int waits_ = 0;
+    uint64_t waitNs_ = 0;
 };
 
 // The stem files of a song, in stemNames() order: "<stem>.ogg", else .opus,
@@ -781,8 +932,8 @@ void addSong(const std::string& path, const std::string& rel, const std::string&
     s.previewStartMs = float(ini.previewStartMs >= 0 ? ini.previewStartMs
                              : ini.songLengthMs > 0 ? ini.songLengthMs * 0.35 : 30000.0);
     s.previewEndMs = s.previewStartMs + 30000.0f;
-    const bool guitarStem = lower(stems[0]).rfind("guitar.", 0) == 0 && stems.size() > 1;
-    for (size_t i = 0; i < stems.size(); ++i) {
+    const bool guitarStem = isGuitarStem(stems[0]) && stems.size() > 1;
+    for (int i = 0; i < (guitarStem ? 2 : 1); ++i) {
         for (float pan : {-1.0f, 1.0f}) {
             s.pans.push_back(pan);
             s.vols.push_back(1.0f);
@@ -916,13 +1067,10 @@ Song loadSong(const SongInfo& info) {
 std::unique_ptr<PcmSource> openAudio(const SongInfo& info) {
     const std::unique_ptr<SongFiles> files = SongFiles::open(info.audioPath);
     if (!files) return nullptr;
-    std::vector<std::string> stems = stemFiles(*files);
-    // The layout was fixed at scan time (two channels per stem); a stem added
-    // or removed since would shift it, so keep to the scanned count.
-    stems.resize(info.pans.size() / 2, "");
-    auto src = std::make_unique<StemSource>(*files, stems);
+    // The channel layout was fixed at scan time.
+    auto src = std::make_unique<StemSource>(*files, stemFiles(*files), info.pans.size() == 4);
     if (!src->any()) return nullptr;
-    return src;
+    return ReadAhead::wrap(std::move(src));
 }
 
 }  // namespace ch

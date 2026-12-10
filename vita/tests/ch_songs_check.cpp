@@ -234,7 +234,7 @@ void scanCheck(const std::string& root) {
     check(one->foreignLabel == "My Pack" && two->foreignLabel == "Custom Songs", "scan: pack label, and Custom Songs for a top-level song");
     check(packed->foreignLabel == "My Pack" && loose->foreignLabel == "Custom Songs", "scan: .sng labels as folders'");
     check(one->pans.size() == 2 && one->cores == std::vector<int>{0, 0}, "scan: song.ogg alone: 2 channels, none muted on a miss");
-    check(two->pans.size() == 6 && two->cores == std::vector<int>{1, 1, 0, 0, 0, 0}, "scan: guitar.ogg first and muted on a miss, drums.mp3 a stem");
+    check(two->pans.size() == 4 && two->cores == std::vector<int>{1, 1, 0, 0}, "scan: guitar.ogg first and muted on a miss, the other stems mixed");
     check(one->foreign() && one->id == "ch_my_pack_song_one_", "scan: id and foreign");
     check(ch::loadSong(*two).charts[3].gems.size() == 6, "scan: loadSong reads the chart");
     check(ch::openAudio(*one) == nullptr, "scan: a stem that is not Ogg does not open");
