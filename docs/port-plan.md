@@ -673,3 +673,25 @@ Each gate is a go / no-go. Measured numbers go in the log below.
     (100 ms late); guitars unchanged (`engine/src/game/player.*`; `engine/src/tests/judgetest.cpp`, 0 failures). A
     deviation from gd04: what the original does when a pad's button is let go is not known **[verify]**. Every missed
     note is logged ("judge:"). **[verify]** by the user that this was the cause.
+- 2026-12-10 (later): User's second check: occasional stutters, colour bars behind the stage, very small hit flames, the
+  whammy maybe not working.
+  - **Colour bars (z_video)**: a PS2 level object can have two flags, `createdonprogress` and `createdfromvariable`; the
+    port read only the first, so things meant for one mood of the show were drawn all at once. Both must be on now
+    (`data/venue.*`, `Node::created`). It also cleared white patches in z_wikker and concerns z_prison's guards. Also:
+    z_video's floor mesh (blend 0xA9) scales what is behind it (`Mode::Scale`); it was drawn as a brightening.
+  - **Hit flames**: sized from the PS2's pictures, smaller than the 360's that gd04's numbers are for. The flames, the
+    hold effect and the sparks keep the 360's sizes (`render/highway2d.cpp`).
+  - **Whammy**: only the sticks' left / right counted on the Vita's pad; now up / down too. The log says how far it went
+    ("vita: whammy:", at a song's end). Not tried by hand **[verify]**.
+  - **Stutters, sounds**: SDL's audio thread holds its device's lock while the Vita plays a buffer, so binding or freeing
+    a sound's stream took up to 23 ms on the game thread, for each sound started or ended. `Sfx` now keeps 16 streams
+    bound and uses them again. Hardware: no slow sound left in a song (all eight venues).
+  - **Stutters, GPU**: z_video's wide shots are GPU-bound (smoke, fire and the crowd's overdraw). Particles without a
+    burn or a visible alpha cut, and blended venue meshes, use programs without `discard`. Half floats in the pixel
+    programs gave no measurable gain (not kept); raising the skinning workers' priority neither.
+  - `GD04_FRAMELOG=1` now logs what made a frame, a script, a sound or a GL frame slow. vitaGL compiles GLSL at
+    `glLinkProgram` (its default mode), not at `glCompileShader`.
+  - Hardware (*Slow Ride* by the walk, until it is won, about 65 s a venue): 59.3-59.9 fps in all eight venues, 1-2 %
+    of the pictures late (z_hell 5 %, z_artdeco 3 %), no crash.
+  - Left: a few seconds after a song is won at 50-55 fps (CPU), the autosave's 2 s freeze, some 20-60 ms frames at a song's
+    start and end. GH Vita (gd01) probably has the same sound lock **[verify]**.
