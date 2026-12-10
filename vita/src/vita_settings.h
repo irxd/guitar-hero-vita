@@ -52,4 +52,9 @@ inline bool hiddenSetting(std::string_view key) {
 // Gamepads screen take precedence; its Reset to Defaults goes back to this.
 void setButtonLayout(int layout);
 
+// The menus' prompts show fret buttons: the controller last used is set to
+// Guitar on the Gamepads screen (SDL on the Vita reports every controller as
+// a gamepad). Set by Input, defined in input/input.cpp (patch 0075).
+bool menuGuitar();
+
 }  // namespace vita

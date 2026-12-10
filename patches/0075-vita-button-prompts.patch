@@ -1,21 +1,47 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -2164,6 +2164,11 @@
+ // the green fret (R2) and backs with the red fret (Circle); a joypad uses
+ // Cross and Triangle.
+ void App::uiButton(const InputEvent& e) {
++#if defined(__vita__)
++    // PS Vita: a gamepad works the menus with the buttons their prompts show
++    // (Input's helpers), not with the frets on its other buttons (L, R, ...).
++    if (e.vitaPadFret) return;
++#endif
+     bool guitar = e.mode == ControllerMode::Guitar;
+     // The main menu's GAMEPADS help item: the yellow fret opens the Gamepads screen (as in every game).
+     if (e.action == Action::Fret2 && e.down && ui_->currentScreen() == "main") return ui_->gotoScreen("gamepads");
 diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
 --- a/gd-game-01/engine/src/ui/ui_system.cpp
 +++ b/gd-game-01/engine/src/ui/ui_system.cpp
 @@ -1,5 +1,6 @@
  // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
  // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
-+// Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad), not frets.
++// Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad); frets for a guitar.
  // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
  // Modified by irxd on 2026-11-20: PS Vita: components a script disabled are enabled again when their screen is entered (store greyed out after an Easy career).
  // Modified by irxd on 2026-12-08: PS Vita: a menu direction let go on any screen stops repeating (the cursor moved by itself).
-@@ -486,7 +487,88 @@
+@@ -9,6 +10,9 @@
+ #include "ui/gamepad_panel.h"
+ #include "ui/select_panels.h"
+ #include "ui/career_objects.h"
++#if defined(__vita__)
++#include "vita_settings.h"
++#endif
+ 
+ #include <SDL3/SDL.h>
+ 
+@@ -486,7 +490,89 @@
      // The port's main-menu help item GAMEPADS (yellow): the disc has only the
      // green and red help icons, so hb_fret3 / hb_fret4 are the green one
      // recoloured (MODS, orange, removed: GD01-312).
 +#if defined(__vita__)
 +    // PS Vita: the help bar shows the buttons that work the menus whatever the
 +    // Button Layout (Input: Cross selects, Circle goes back, Triangle is the
-+    // yellow fret's shortcut), painted here in place of the disc's fret icons.
++    // yellow fret's shortcut), painted here: hb_pad_<element> beside the
++    // disc's fret icons, which are for a controller set to Guitar.
 +    // 64 x 64, each pixel 4 x 4 samples; (u, v) in -1..1, v down.
 +    static Image vitaButtonImage(char which) {
 +        constexpr int kSize = 64, kSub = 4;
@@ -73,40 +99,49 @@ diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/u
 +    }
 +    void addVitaIcons() {
 +        Scene& sc = scene_->scene();
-+        for (const auto& [name, which] : {std::pair{"hb_fret1.tex", 'X'}, {"hb_fret2.tex", 'O'}, {"hb_strum.tex", 'D'}})
-+            if (SceneObject* t = sc.find(name); t && t->tex) t->tex->image = vitaButtonImage(which);
-+            else SDL_Log("ui: help bar: no %s for the Vita's button", name);
-+        const SceneObject* mat = sc.find("hb_fret1.mat");
-+        if (!mat || !mat->mat) return;
-+        SceneObject t;
-+        t.type = "Tex", t.name = "hb_fret3.tex";
-+        t.tex = std::make_unique<TexObj>();
-+        t.tex->image = vitaButtonImage('T');
-+        SceneObject m;
-+        m.type = "Mat", m.name = "hb_fret3.mat";
-+        m.mat = std::make_unique<MatObj>(*mat->mat);
-+        if (!m.mat->stages.empty()) m.mat->stages[0].tex = t.name;
-+        sc.add(std::move(t));
-+        sc.add(std::move(m));
++        const SceneObject* src = sc.find("hb_fret1.mat");
++        if (!src || !src->mat) return;
++        const MatObj mat = *src->mat;
++        for (const auto& [elem, which] : {std::pair{"fret1", 'X'}, {"fret2", 'O'}, {"fret3", 'T'}, {"strum", 'D'}}) {
++            SceneObject t;
++            t.type = "Tex", t.name = std::string("hb_pad_") + elem + ".tex";
++            t.tex = std::make_unique<TexObj>();
++            t.tex->image = vitaButtonImage(which);
++            SceneObject m;
++            m.type = "Mat", m.name = std::string("hb_pad_") + elem + ".mat";
++            m.mat = std::make_unique<MatObj>(mat);
++            if (!m.mat->stages.empty()) m.mat->stages[0].tex = t.name;
++            sc.add(std::move(t));
++            sc.add(std::move(m));
++        }
 +    }
 +#endif
      void addFretIcons() {
 +#if defined(__vita__)
-+        return addVitaIcons();
++        addVitaIcons();
 +#endif
          Scene& sc = scene_->scene();
          const SceneObject* tex = sc.find("hb_fret1.tex");
          const SceneObject* mat = sc.find("hb_fret1.mat");
-@@ -1507,6 +1589,9 @@
+@@ -1507,10 +1593,17 @@
      int k = 0;
      // Button / strum element (ButtonHBElement_v5): box, then the icon.
      auto button = [&](const std::string& elem, bool isStrum) {
 +#if defined(__vita__)
-+        isStrum = false;  // the D-pad's icon is as wide as a button's
++        const bool pad = !vita::menuGuitar() && elem != "start";
++        if (pad) isStrum = false;  // the D-pad's icon is as wide as a button's
++        const std::string mat = (pad ? "hb_pad_" : "hb_") + elem + ".mat";
++#else
++        const std::string mat = "hb_" + elem + ".mat";
 +#endif
          float width = isStrum ? strumSpacing : buttonSpacing;
          mid(cursor, width);
          res.drawMeshAt("help_box_left.mesh", vp, at(local("help_box_left.mesh"), cursor));
+-        scene_->drawMesh("help_bar_starting.mesh", "hb_" + elem + ".mat", vp,
++        scene_->drawMesh("help_bar_starting.mesh", mat, vp,
+                          at(local(isStrum ? "help_bar_strum.mesh" : "help_bar.mesh"), cursor));
+         cursor[0] += width;
+     };
 diff --git a/gd-game-01/engine/src/ui/custom_songs_panel.cpp b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
 --- a/gd-game-01/engine/src/ui/custom_songs_panel.cpp
 +++ b/gd-game-01/engine/src/ui/custom_songs_panel.cpp
@@ -117,12 +152,23 @@ diff --git a/gd-game-01/engine/src/ui/custom_songs_panel.cpp b/gd-game-01/engine
  // Modified by irxd on 2026-12-08: PS Vita: the overlay opens again on the song last chosen in it (view, folder, cursor).
  // Modified by irxd on 2026-12-08: PS Vita: Custom Songs text larger, rows taller (it is shown at 960 x 544).
  // Modified by irxd on 2026-12-08: PS Vita: no green "G" beside each song (the same on every row); the artist takes its place.
-@@ -287,8 +288,13 @@
+@@ -17,6 +18,9 @@
+ #include <vector>
+ 
+ #include "game/song_db.h"
++#if defined(__vita__)
++#include "vita_settings.h"
++#endif
+ #include "render/renderer.h"
+ 
+ namespace {
+@@ -287,8 +291,14 @@
              const float ty = listTop_ + (view - th) * (scroll_ / (content - view));
              quad(scrollX_ + o, ty, scrollX_ + o + 8, ty + th, {0.8f, 0.72f, 0.5f, 0.6f});
          }
 +#if defined(__vita__)
-+        text("impactor.font", "CROSS  select / open      CIRCLE  back      LEFT/RIGHT  change view", (bx0 + bx1) / 2, boxY1_ - 26, 15,
++        text("impactor.font", vita::menuGuitar() ? "GREEN  select / open      RED  back      LEFT/RIGHT  change view"
++                                                 : "CROSS  select / open      CIRCLE  back      LEFT/RIGHT  change view", (bx0 + bx1) / 2, boxY1_ - 26, 15,
 +             kDim, 0x22);
 +#else
          text("impactor.font", "GREEN  select / open      RED  back      LEFT/RIGHT  change view", (bx0 + bx1) / 2, boxY1_ - 26, 15,
@@ -141,40 +187,42 @@ diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/
  // Modified by irxd on 2026-11-10: PS Vita: character preview cache of 2 models (schedule).
  // Modified by irxd on 2026-11-11: PS Vita: Max FPS 30 (default, steady) or 60, paced by vitaGL's vblank interval.
  // Modified by irxd on 2026-11-11: PS Vita: Performance Mode (30 FPS, 60 FPS, Notes Only) and the Crowd setting.
-@@ -32,6 +33,12 @@
+@@ -32,6 +33,14 @@
  #include "vita_settings.h"  // the Vita port's vita/src: settings the Vita does not show
  #endif
  
 +#if defined(__vita__)
-+#define GD01_SELECT_NAME "Cross"
++#define GD01_SELECT_NAME (vita::menuGuitar() ? "green" : "Cross")
++#define GD01_SELECT_NAMES "Cross / green"
 +#else
 +#define GD01_SELECT_NAME "green"
++#define GD01_SELECT_NAMES "green"
 +#endif
 +
  namespace {
  
  // AI Upscaling: FSR 3.1 and DLSS 4 run in Vulkan beside desktop OpenGL
-@@ -1130,7 +1137,7 @@
+@@ -1130,7 +1139,7 @@
               "Power; the top corner pauses. On by default on the Steam Deck and Android (always on in the Android "
               "app). Its settings are in GAMEPADS > Player 1 > Customize inputs."},
              {Kind::Button, "calibrate", "Audio / Video Calibration", true,
 -             "Measures your setup's delay so notes are judged and drawn in time. First strum (or press green) on each "
-+             "Measures your setup's delay so notes are judged and drawn in time. First strum (or press " GD01_SELECT_NAME ") on each "
++             "Measures your setup's delay so notes are judged and drawn in time. First strum (or press " GD01_SELECT_NAMES ") on each "
               "tick you HEAR, then on each flash you SEE, 8 times each. Back cancels.",
               {{"", "Calibrate..."}}},
              {Kind::Button, "calibrate_reset", "Reset Calibration", true,
-@@ -1981,12 +1988,12 @@
+@@ -1981,12 +1990,12 @@
          if (cal_.phase == 3) {
              text("impactor.font", "Audio " + signedMs(std::to_string(std::lround(cal_.audio))) + "   Video " +
                   signedMs(std::to_string(std::lround(cal_.video))), cx, cy, 34, kOn, 0x22);
 -            text("impactor.font", "Saved. Press green to close.", cx, cy + 60, 22, kNormal, 0x22);
-+            text("impactor.font", "Saved. Press " GD01_SELECT_NAME " to close.", cx, cy + 60, 22, kNormal, 0x22);
++            text("impactor.font", std::string("Saved. Press ") + GD01_SELECT_NAME + " to close.", cx, cy + 60, 22, kNormal, 0x22);
              return;
          }
          const bool audio = cal_.phase == 1;
          text("impactor.font", audio ? "Step 1 of 2: AUDIO" : "Step 2 of 2: VIDEO", cx, 200, 30, kAccent, 0x22);
 -        text("impactor.font", audio ? "Strum or press green on each tick you HEAR" : "Strum or press green on each flash you SEE", cx, 245,
-+        text("impactor.font", audio ? "Strum or press " GD01_SELECT_NAME " on each tick you HEAR" : "Strum or press " GD01_SELECT_NAME " on each flash you SEE", cx, 245,
++        text("impactor.font", std::string("Strum or press ") + GD01_SELECT_NAME + (audio ? " on each tick you HEAR" : " on each flash you SEE"), cx, 245,
               24, kNormal, 0x22);
          if (!audio) {  // the ring, lit for 120 ms on each beat
              float lit = cal_.flashNs ? std::max(0.0f, 1 - float(SDL_GetTicksNS() - cal_.flashNs) / 120e6f) : 0;
@@ -188,22 +236,59 @@ diff --git a/gd-game-01/engine/src/input/input.cpp b/gd-game-01/engine/src/input
  // Modified by irxd on 2026-11-10: PS Vita joypad fret layout (defaults); fret helper buttons in a song.
  // Modified by irxd on 2026-11-11: PS Vita joypad frets moved to D-pad Left, L, R, Circle, Cross.
  // Modified by irxd on 2026-11-12: PS Vita: a D-pad fret is only its direction outside a song (no select on D-pad Left).
-@@ -943,6 +944,15 @@
+@@ -176,9 +177,11 @@
+ // (vita::setButtonLayout, declared in vita_settings.h).
+ namespace {
+ int gVitaLayout = 1;
++bool gVitaMenuGuitar = false;
+ }
+ namespace vita {
+ void setButtonLayout(int layout) { gVitaLayout = layout == 2 || layout == 3 ? layout : 1; }
++bool menuGuitar() { return gVitaMenuGuitar; }
+ }  // namespace vita
+ #endif
+ 
+@@ -943,9 +946,22 @@
          return false;
      };
  #endif
 +#if defined(__vita__)
 +    // Triangle: the menus' yellow fret shortcuts (GAMEPADS, CUSTOM SONGS), as
-+    // the help bar shows, unless it is a fret of its own (which acts as that).
-+    const bool yellow = joypad && p.buttons[SDL_GAMEPAD_BUTTON_NORTH] && !inGame() && !isFret(SDL_GAMEPAD_BUTTON_NORTH);
++    // the help bar shows. A gamepad's own frets do nothing in the menus (App::uiButton).
++    const bool yellow = joypad && p.buttons[SDL_GAMEPAD_BUTTON_NORTH] && !inGame();
 +    if (yellow != p.vitaYellow) {
 +        p.vitaYellow = yellow;
++        if (yellow) gVitaMenuGuitar = false;
 +        emit(out, Action::Fret2, yellow, ts, ControllerMode::Joypad, std::max(p.slot, 0));
 +    }
 +#endif
      for (size_t k = 0; k < 4; ++k)
          if (help[k] != p.helper[k]) {
              p.helper[k] = help[k];
++#if defined(__vita__)
++            if (help[k]) gVitaMenuGuitar = !joypad;
++#endif
+             // In the pad's own mode (#98, GD01-326: a guitar's d-pad Left / Right
+             // was a joypad's, so the next song took Require Strum off).
+ #if defined(__vita__)
+@@ -1009,7 +1025,16 @@
+         if (a == Action::Strum) continue;
+         if (before.on[k] == after.on[k]) continue;
+         if (a == Action::Start && keyboardStart) emit(out, Action::Confirm, after.on[k], ts, mode, pl, true);
+-        else emit(out, a, after.on[k], ts, mode, pl);
++        else {
++#if defined(__vita__)
++            if (after.on[k] && a != Action::Whammy && device_ > 0) gVitaMenuGuitar = !joypad;
++            const size_t n = out.size();
++#endif
++            emit(out, a, after.on[k], ts, mode, pl);
++#if defined(__vita__)
++            if (joypad && isFret(a) && out.size() > n) out.back().vitaPadFret = true;
++#endif
++        }
+     }
+     // Strum: one more strum control held strums again (release first if one was already down).
+     const size_t s = size_t(Action::Strum);
 diff --git a/gd-game-01/engine/src/input/input.h b/gd-game-01/engine/src/input/input.h
 --- a/gd-game-01/engine/src/input/input.h
 +++ b/gd-game-01/engine/src/input/input.h
@@ -214,7 +299,17 @@ diff --git a/gd-game-01/engine/src/input/input.h b/gd-game-01/engine/src/input/i
  // Modified by irxd on 2026-11-15: PS Vita: Rear Touch Strum (the rear touchpad kept apart from the screen).
  // Modified by irxd on 2026-11-19: PS Vita: the rear touchpad's left and right halves are bindable buttons.
  #pragma once
-@@ -306,6 +307,9 @@
+@@ -36,6 +37,9 @@
+     // The keyboard's Start key in the menus: sent as Confirm (Enter selects),
+     // and a text entry takes it as START (the name is accepted).
+     bool startKey = false;
++#if defined(__vita__)
++    bool vitaPadFret = false;  // a gamepad's fret: the menus do not take it (App::uiButton)
++#endif
+ };
+ 
+ inline int fretOf(Action a) { return static_cast<int>(a) - static_cast<int>(Action::Fret0); }
+@@ -306,6 +310,9 @@
          std::array<int16_t, SDL_GAMEPAD_AXIS_COUNT> axes{}, rest{};
          std::array<bool, size_t(Control::Count)> down{};
          std::array<bool, 4> helper{};  // the built-in menu helpers held (Input::update)
@@ -224,3 +319,25 @@ diff --git a/gd-game-01/engine/src/input/input.h b/gd-game-01/engine/src/input/i
          float whammyAxis = 0;
          int gyroFrames = 0;  // A2: an axis-bound Gyro's tilt-hold counter (poll)
          uint64_t settleNs = 0;  // until then (300 ms after connecting) its axes settle: rest re-read, no actions
+diff --git a/gd-game-01/engine/src/scene/scene.h b/gd-game-01/engine/src/scene/scene.h
+--- a/gd-game-01/engine/src/scene/scene.h
++++ b/gd-game-01/engine/src/scene/scene.h
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-10: PS Vita: room for the help bar's added icons.
+ #pragma once
+ 
+ #include <array>
+@@ -402,7 +403,11 @@
+     // Adds an object (the port's own UI additions). Up to kSpareObjects fit
+     // without moving the others, so pointers into the scene stay valid; null
+     // past that or when the name is taken.
++#if defined(__vita__)
++    static constexpr size_t kSpareObjects = 16;  // the help bar: fret icons and the Vita's buttons
++#else
+     static constexpr size_t kSpareObjects = 8;
++#endif
+     SceneObject* add(SceneObject&& o);
+     int undecoded() const { return undecoded_; }
+ 
