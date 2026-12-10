@@ -711,3 +711,4 @@ with their SceneRenderer), fixed upstream in gd01 1.1.13.
 - 2026-12-10: Released v0.3.1: https://github.com/irxd/guitar-hero-vita/releases/tag/v0.3.1 (tag v0.3.1 on e26127d; VPK sha256 40054c53…e08d, source d8456c3e…7d3f).
 - 2026-12-10: Man in the Box (user's .sng, 7 tracks unmixed, fest, Expert, Light, autoplay; run 20261210-174900): 59.9 FPS all song, slowest frame in play 22 ms, 0 audio waits.
 - 2026-12-10: **Whammy always full in manual play** (user; autoplay felt right): a stick or shake also sends the digital Whammy action, which set the bar to 1; autoplay drops actions. **Patch 0078**: the analog strength counts. User: "whammy works now". In v0.3.2.
+- 2026-12-10: Released v0.3.2: https://github.com/irxd/guitar-hero-vita/releases/tag/v0.3.2 (tag v0.3.2 on 8f0c719; VPK sha256 064fe46d…9aca, source 456d85c8…85bc).
