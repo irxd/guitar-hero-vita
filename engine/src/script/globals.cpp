@@ -44,6 +44,9 @@ void fixMenuLayout(Globals& g) {
     // The button bar: the script puts each pill's right end 0.4 of its height inside the
     // body, whose square corners then show behind the round end. It belongs on the body's edge.
     movePair(g, qbkey::key("user_control_build_pills"), -1.0f, -0.5f, 0.0f, -0.5f);
+    // The warning popups' box behind two choices (quit song, ...): 60 units below its words here.
+    // The one-choice popups' offset puts it on them.
+    movePair(g, qbkey::key("create_popup_warning_menu"), 0.0f, 32.0f, 0.0f, -28.0f);
 #if defined(__vita__)
     const bool padGlyphs = true;  // as data/font.cpp
 #else

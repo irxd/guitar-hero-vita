@@ -107,6 +107,10 @@ target_link_options(gh3vita PRIVATE "-Wl,--wrap=SDL_GetBasePath" "-Wl,--wrap=SDL
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=SDL_CreateWindow")
 # newlib without C99 printf formats: %zu and friends rewritten (vita_platform.cpp).
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=vsnprintf" "-Wl,--wrap=snprintf")
+# gd04 flushes its log to the memory card on every line: done on a writer thread (vita_platform.cpp).
+target_link_options(gh3vita PRIVATE "-Wl,--wrap=SDL_SetLogOutputFunction")
+# GD04_PERF: the song clock's steps against the wall clock's, Mixer::frameTimeMs (vita_platform.cpp).
+target_link_options(gh3vita PRIVATE "-Wl,--wrap=_ZN5Mixer11frameTimeMsEv")
 # Bring-up aid: C++ exceptions logged as they are thrown (vita_platform.cpp).
 target_link_options(gh3vita PRIVATE "-Wl,--wrap=__cxa_throw")
 # The SDK's linker script reserves __sce_headroom bytes before the data segment (the sister

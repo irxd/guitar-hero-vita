@@ -14,6 +14,8 @@
 //   SDL_GetBasePath   -> ux0:data/gh3vita/ (gd04 picks up the disc image there)
 //   SDL_GetPrefPath   -> ux0:data/gh3vita/ (settings, saves)
 //   SDL_CreateWindow  -> first adds a PS TV controller's L2 / R2 buttons to the triggers
+//   SDL_SetLogOutputFunction -> the same function, run by a log writer thread
+//   Mixer::frameTimeMs -> its steps measured for frameShown's line (GD04_PERF)
 //   __cxa_throw       -> logs each C++ exception (bring-up aid)
 #include "vita_platform.h"
 
@@ -29,10 +31,13 @@
 #include <malloc.h>
 #include <strings.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <exception>
 #include <typeinfo>
 #include <string>
@@ -45,6 +50,8 @@ extern "C" {
 int _newlib_heap_size_user = 224 * 1024 * 1024;
 // The main thread's stack (the QScript VM recurses through script calls).
 unsigned int sceUserMainThreadStackSize = 2 * 1024 * 1024;
+// The real SDL function, behind -Wl,--wrap (the log writer below).
+void __real_SDL_SetLogOutputFunction(SDL_LogOutputFunction callback, void* userdata);
 }
 
 namespace {
@@ -95,9 +102,116 @@ void startWatchdog() {
     if (t >= 0) sceKernelStartThread(t, sizeof seconds, &seconds);
 }
 
+// --- The log writer (from guitar-hero-vita) ------------------------------------------------------
+// gd04's logToFile fflushes each line, and a write to the memory card blocks for 20-60 ms: on the game
+// thread that lost a frame or more per line. Its function runs on this thread instead.
+struct LogLine {
+    int category;
+    SDL_LogPriority priority;
+    std::string message;
+};
+SDL_Mutex* gLogMutex = nullptr;
+SDL_Condition* gLogWake = nullptr;     // a line queued
+SDL_Condition* gLogDrained = nullptr;  // the queue emptied
+std::deque<LogLine> gLogQueue;
+bool gLogBusy = false;                 // the writer is writing a line
+SDL_LogOutputFunction gLogInner = nullptr;
+void* gLogInnerData = nullptr;
+SDL_Thread* gLogThread = nullptr;
+constexpr size_t kLogQueueMax = 2000;  // past it lines are dropped, and their number logged
+unsigned gLogDropped = 0;
+
+void asyncLogOutput(void*, int category, SDL_LogPriority priority, const char* message) {
+    SDL_LockMutex(gLogMutex);
+    if (gLogQueue.size() < kLogQueueMax) gLogQueue.push_back({category, priority, message ? message : ""});
+    else ++gLogDropped;
+    SDL_SignalCondition(gLogWake);
+    SDL_UnlockMutex(gLogMutex);
+}
+
+int asyncLogThread(void*) {
+    // Core 2, above the default priority: no busy thread may preempt it while it holds gLogMutex.
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+    sceKernelChangeThreadPriority(0, sceKernelGetThreadCurrentPriority() - 9);
+    SDL_LockMutex(gLogMutex);
+    for (;;) {
+        while (gLogQueue.empty()) {
+            SDL_BroadcastCondition(gLogDrained);
+            SDL_WaitCondition(gLogWake, gLogMutex);
+        }
+        LogLine line = std::move(gLogQueue.front());
+        gLogQueue.pop_front();
+        if (gLogDropped) line.message += " [" + std::to_string(gLogDropped) + " log lines dropped]", gLogDropped = 0;
+        const SDL_LogOutputFunction out = gLogInner;
+        void* data = gLogInnerData;
+        gLogBusy = true;
+        SDL_UnlockMutex(gLogMutex);
+        if (out) out(data, line.category, line.priority, line.message.c_str());
+        SDL_LockMutex(gLogMutex);
+        gLogBusy = false;
+    }
+    return 0;
+}
+
+void asyncLogDrain() {
+    SDL_LockMutex(gLogMutex);
+    while (!gLogQueue.empty() || gLogBusy) SDL_WaitCondition(gLogDrained, gLogMutex);
+    SDL_UnlockMutex(gLogMutex);
+}
+
+void asyncLogInstall(SDL_LogOutputFunction callback, void* userdata) {
+    if (!gLogMutex) {
+        gLogMutex = SDL_CreateMutex();
+        gLogWake = SDL_CreateCondition();
+        gLogDrained = SDL_CreateCondition();
+        gLogThread = gLogMutex && gLogWake && gLogDrained ? SDL_CreateThread(asyncLogThread, "gh3vita log", nullptr) : nullptr;
+    }
+    if (!gLogThread) return __real_SDL_SetLogOutputFunction(callback, userdata);  // synchronous, as upstream
+    asyncLogDrain();  // lines queued for the previous function go to it (closeLogFile closes its file next)
+    SDL_LockMutex(gLogMutex);
+    gLogInner = callback, gLogInnerData = userdata;
+    SDL_UnlockMutex(gLogMutex);
+    __real_SDL_SetLogOutputFunction(asyncLogOutput, nullptr);
+}
+
+// --- Smoothness figures (GD04_PERF) ---------------------------------------------------------------
+// gd04's perf line averages, and leaves out what happens between its frames. These are what the eye
+// sees: the time from one picture to the next, and how far the song (the highway) moved in it.
+bool perfOn() {
+    static const bool on = std::getenv("GD04_PERF") != nullptr;
+    return on;
+}
+struct Smoothness {
+    uint64_t lastShown = 0, windowStart = 0;
+    int frames = 0, late = 0;     // late: over 20 ms (a vertical blank missed)
+    double worstMs = 0;
+    uint64_t songWall = 0;        // the song clock's last reading: when, and what
+    double songMs = 0;
+    int steps = 0, jumps = 0;     // jumps: the song moved 4 ms more or less than a picture's time
+    double worstStep = 0;
+} gSmooth;
+
 }  // namespace
 
 namespace vita {
+
+void frameShown() {
+    if (!perfOn()) return;
+    Smoothness& s = gSmooth;
+    const uint64_t now = SDL_GetTicksNS();
+    if (s.lastShown) {
+        const double ms = double(now - s.lastShown) / 1e6;
+        ++s.frames;
+        if (ms > 20) ++s.late;
+        s.worstMs = std::max(s.worstMs, ms);
+    }
+    s.lastShown = now;
+    if (!s.windowStart) s.windowStart = now;
+    if (now - s.windowStart < 5'000'000'000ull) return;
+    SDL_Log("vita: smoothness: %d pictures, %d late (worst gap %.1f ms); song clock: %d steps, %d off by over 4 ms (worst %+.1f ms)",
+            s.frames, s.late, s.worstMs, s.steps, s.jumps, s.worstStep);
+    s.windowStart = now, s.frames = s.late = s.steps = s.jumps = 0, s.worstMs = s.worstStep = 0;
+}
 
 void initVitaGl() {
     if (gVglReady) return;
@@ -109,7 +223,8 @@ void initVitaGl() {
 }
 
 void logMemory() {
-    static const bool on = SDL_getenv("GD04_PERF") != nullptr;
+    // Its own switch: asking vitaGL and malloc for these can itself cost a frame.
+    static const bool on = SDL_getenv("GH3VITA_MEMLOG") != nullptr;
     static uint64_t nextMs = 0;
     if (!on || SDL_GetTicks() < nextMs) return;
     nextMs = SDL_GetTicks() + 10000;
@@ -253,6 +368,27 @@ int __wrap_snprintf(char* buf, size_t size, const char* fmt, ...) {
     const int n = __real_vsnprintf(buf, size, c99Format(fmt, fixed, sizeof fixed), ap);
     va_end(ap);
     return n;
+}
+
+void __wrap_SDL_SetLogOutputFunction(SDL_LogOutputFunction callback, void* userdata) { asyncLogInstall(callback, userdata); }
+
+// Mixer::frameTimeMs (audio/mixer.h), the clock the highway is drawn by.
+double __real__ZN5Mixer11frameTimeMsEv(void* mixer);
+double __wrap__ZN5Mixer11frameTimeMsEv(void* mixer) {
+    const double ms = __real__ZN5Mixer11frameTimeMsEv(mixer);
+    if (!perfOn()) return ms;
+    Smoothness& s = gSmooth;
+    const uint64_t now = SDL_GetTicksNS();
+    // Steps of a playing song only: not across a pause or a new song.
+    if (const double wall = double(now - s.songWall) / 1e6, step = ms - s.songMs; s.songWall && wall < 200 && step > 0 && step < 1000) {
+        ++s.steps;
+        // Against the screen's whole refreshes, not the wall clock: what shows as a jerk.
+        const double off = step - std::max(1.0, std::round(wall / 16.683)) * 16.683;
+        if (std::fabs(off) > 4) ++s.jumps;
+        if (std::fabs(off) > std::fabs(s.worstStep)) s.worstStep = off;
+    }
+    s.songWall = now, s.songMs = ms;
+    return ms;
 }
 
 // Bring-up aid: every C++ exception thrown, with its type and message, in the log (gd04 catches

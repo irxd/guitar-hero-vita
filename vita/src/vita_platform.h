@@ -11,7 +11,9 @@ inline constexpr int kScreenWidth = 960, kScreenHeight = 544;
 
 // Starts vitaGL once (the render device calls it when it is made); later calls do nothing.
 void initVitaGl();
-// With GD04_PERF: the memory in use, logged every 10 seconds (the device calls it each frame).
+// Each shown picture, from the device: with GD04_PERF, how evenly they and the song clock step (every 5 s).
+void frameShown();
+// With GH3VITA_MEMLOG: the memory in use, logged every 10 seconds (the device calls it each frame).
 void logMemory();
 
 }  // namespace vita

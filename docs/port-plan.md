@@ -569,3 +569,16 @@ Each gate is a go / no-go. Measured numbers go in the log below.
   name + name in `engine/shell/gd04/script/vm.cpp`; `ClearGlobalTags` added, and saves without the stamp kept
   (`engine/shell/ps2_natives.cpp`). PC: boot walk with a kept save loads it, also the user's Vita save.
   Known: `save.json.bak` is 0 bytes on the Vita (the backup copy fails); `SetStereoSound` missing.
+- 2026-12-10 (later): The quit-song warning's box sat 60 units below its words: `create_popup_warning_menu`'s
+  two-choice box offset is moved to its one-choice value (`fixMenuLayout`). Checked on the PC (screenshot).
+- 2026-12-10 (later): **In-song stutter at 60 FPS** (user report; "crowd sounds, as in GH Vita?"). Two causes:
+  - Log lines, fflushed to the memory card on the game thread: a lost frame at most of the 2 s perf lines (59.4 FPS
+    with no frame over 16.8 ms). Only runs with GD04_PERF=1 log that often, but ours all did. Now written by
+    a writer thread, as in GH Vita (`vita_platform.cpp`, `SDL_SetLogOutputFunction` wrapped).
+  - Partly the crowd sounds: every SFX.WAD sound was read and decoded on the game thread at its first play
+    (57 ms, 5 late pictures, at the intro's crowd swell and applause; miss and crowd sounds the same). Now a
+    worker thread (`engine/src/audio/sfx.cpp`); it keeps 8 MB of ADPCM instead of every sound as float.
+  - New GD04_PERF line "vita: smoothness" every 5 s: late pictures and song clock steps. Hardware, *Slow Ride* on
+    autoplay with the log fix only: 0 late in steady play, the song clock within 0.4 ms. **To do: the sound
+    worker on hardware** (PC walks pass, 0 sounds lost; the Vita went offline). Memory log: GH3VITA_MEMLOG=1.
+  - Left: 20-100 ms at the pause menu and the song's start and end (scripts).

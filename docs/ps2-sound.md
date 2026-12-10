@@ -75,7 +75,7 @@ Other `STREAMS/OTHER/` files (C format, G purpose): encore crowds (`ENCORE/*.ISF
 ## In the port
 
 - `engine/src/audio/sfx.{h,cpp}` replace gd04's: the same voices, busses and stats; `addWad` for
-  SFX.WAD sounds (decoded whole on first use), `playStream` for MSVp files. gd04's `.wav` paks and FSB
+  SFX.WAD sounds (read and decoded on a worker thread; 8 MB of ADPCM kept), `playStream` for MSVp files. gd04's `.wav` paks and FSB
   banks don't exist on the PS2 (logged once).
 - `engine/shell/ps2_sound.cpp`: `AddSfxHeader` and the stream natives, added after gd04's sound and
   song-preview natives (which are compiled with their entry points renamed).

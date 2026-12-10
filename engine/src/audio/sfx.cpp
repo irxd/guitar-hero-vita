@@ -31,7 +31,8 @@ uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) <
 // next file may start (the data rounded up to 16) [C: SFX.WAD, tools/ps2/sfxwad.py].
 // A stereo sound's right channel is the next VAGp, a frame or so of padding after the left
 // one's data (16 bytes in UI_Sound_01) [C: SFX.WAD]: looked for in the next 4 KB.
-bool readVag(const Disc& disc, uint64_t at, std::vector<int16_t>& out, uint64_t& next, bool search) {
+// `out`: its ADPCM frames, up to the one flagged as its end.
+bool readVag(const Disc& disc, uint64_t at, Bytes& out, uint64_t& next, bool search) {
     uint8_t h[0x30];
     disc.readRange(kWad, at, h, sizeof h);
     if (search && std::memcmp(h, "VAGp", 4) != 0) {
@@ -46,17 +47,13 @@ bool readVag(const Disc& disc, uint64_t at, std::vector<int16_t>& out, uint64_t&
     if (std::memcmp(h, "VAGp", 4) != 0) return false;
     const uint32_t bytes = be32(h + 0x0C);
     if (bytes > (64u << 20)) return false;
-    std::vector<uint8_t> data(bytes);
-    if (bytes) disc.readRange(kWad, at + 0x30, data.data(), data.size());
-    out.clear();
-    out.reserve(size_t(bytes) / psadpcm::kFrameBytes * psadpcm::kFrameSamples);
-    psadpcm::State st;
-    int16_t frame[psadpcm::kFrameSamples];
-    for (size_t o = 0; o + psadpcm::kFrameBytes <= data.size(); o += psadpcm::kFrameBytes) {
-        psadpcm::decodeFrame(data.data() + o, st, frame, 1);
-        out.insert(out.end(), frame, frame + psadpcm::kFrameSamples);
-        if (data[o + 1] & 1) break;  // the frame flagged as the sound's end [C: VAG convention]
-    }
+    out.resize(bytes / psadpcm::kFrameBytes * psadpcm::kFrameBytes);
+    if (!out.empty()) disc.readRange(kWad, at + 0x30, out.data(), out.size());
+    for (size_t o = 0; o < out.size(); o += psadpcm::kFrameBytes)
+        if (out[o + 1] & 1) {  // the frame flagged as the sound's end [C: VAG convention]
+            out.resize(o + psadpcm::kFrameBytes);
+            break;
+        }
     next = at + 0x30 + ((uint64_t(bytes) + 15) & ~uint64_t(15));
     return true;
 }
@@ -73,6 +70,7 @@ bool Sfx::open(std::string& error) {
 
 void Sfx::close() {
     stopAll();
+    stopWorker();
     if (device_) audiodev::closeFx();
     device_ = false;
 }
@@ -95,27 +93,88 @@ void Sfx::addWad(const Disc& disc, uint32_t name, int rate, bool stereo, uint64_
     entries_[name] = std::move(en);
 }
 
-bool Sfx::decode(Entry& e) {
-    e.decoded = true;
+bool Sfx::load(Entry& e) {
+    if (e.bytes()) return true;
     try {
-        std::vector<int16_t> ch[2];
         uint64_t next = e.start;
         for (int c = 0; c < e.channels; ++c)
-            if (!readVag(*e.disc, next, ch[c], next, c > 0)) {
+            if (!readVag(*e.disc, next, e.adpcm[c], next, c > 0)) {
                 SDL_Log("sfx: %s at %llu: no VAGp sound there", kWad, static_cast<unsigned long long>(next));
-                return ++stats_.failures, e.bad = true, false;
+                return e.bad = true, false;
             }
-        const size_t n = e.channels == 2 ? std::min(ch[0].size(), ch[1].size()) : ch[0].size();
-        e.pcm.resize(n * size_t(e.channels));
-        for (size_t i = 0; i < n; ++i)
-            for (int c = 0; c < e.channels; ++c) e.pcm[i * size_t(e.channels) + size_t(c)] = float(ch[c][i]) / 32768.0f;
+        if (e.channels == 2) {
+            const size_t n = std::min(e.adpcm[0].size(), e.adpcm[1].size());
+            e.adpcm[0].resize(n), e.adpcm[1].resize(n);
+        }
     } catch (const std::exception& ex) {
         SDL_Log("sfx: %s at %llu: %s", kWad, static_cast<unsigned long long>(e.start), ex.what());
-        ++stats_.failures;
         return e.bad = true, false;
     }
-    ++stats_.decoded;
-    return !e.pcm.empty() || (e.bad = true, false);
+    if (!e.adpcm[0].empty()) return true;
+    return e.bad = true, false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The worker: each played sound's samples, read (the first time) and decoded into its stream.
+
+void Sfx::work() {
+    for (;;) {
+        std::shared_ptr<Job> job;
+        {
+            std::unique_lock l(queueMutex_);
+            wake_.wait(l, [this] { return quit_ || !queue_.empty(); });
+            if (quit_) return;
+            job = std::move(queue_.front());
+            queue_.pop_front();
+        }
+        fill(*job);
+        job->done = true;
+    }
+}
+
+void Sfx::fill(Job& job) {
+    Entry& e = *job.entry;
+    const bool fresh = e.bytes() == 0;
+    if (e.bad || !load(e)) return;
+    e.lastUse = ++useClock_;
+    if (fresh) {
+        cached_.push_back(job.entry);
+        cachedBytes_ += e.bytes();
+        while (cachedBytes_ > kCacheBytes && cached_.size() > 1) {
+            auto old = std::min_element(cached_.begin(), cached_.end(), [](const auto& a, const auto& b) { return a->lastUse < b->lastUse; });
+            cachedBytes_ -= (*old)->bytes();
+            (*old)->adpcm[0] = {}, (*old)->adpcm[1] = {};
+            cached_.erase(old);
+        }
+    }
+    job.ok = true;
+    constexpr size_t kFrames = 128;  // ADPCM frames at a time: the first samples are there at once
+    int16_t pcm[kFrames * psadpcm::kFrameSamples * 2];
+    psadpcm::State st[2];
+    const size_t total = e.adpcm[0].size() / psadpcm::kFrameBytes, ch = size_t(e.channels);
+    for (size_t f = 0; f < total;) {
+        const size_t n = std::min(kFrames, total - f);
+        for (size_t i = 0; i < n; ++i)
+            for (size_t c = 0; c < ch; ++c)
+                psadpcm::decodeFrame(e.adpcm[c].data() + (f + i) * psadpcm::kFrameBytes, st[c], pcm + i * psadpcm::kFrameSamples * ch + c, ch);
+        f += n;
+        std::lock_guard l(job.m);
+        if (job.cancelled) return;
+        if (!SDL_PutAudioStreamData(job.stream, pcm, int(n * psadpcm::kFrameSamples * ch * sizeof(int16_t)))) job.lost = true;
+        if (f == total) SDL_FlushAudioStream(job.stream);
+    }
+}
+
+void Sfx::stopWorker() {
+    if (!worker_.joinable()) return;
+    {
+        std::lock_guard l(queueMutex_);
+        quit_ = true;
+        queue_.clear();
+    }
+    wake_.notify_all();
+    worker_.join();
+    quit_ = false;
 }
 
 uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
@@ -128,12 +187,11 @@ uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
         return 0;
     }
     Entry& e = *it->second;
-    if (!e.decoded) decode(e);
-    if (e.bad || e.pcm.empty()) return 0;
+    if (e.bad) return 0;
     ++stats_.plays;
     const uint32_t id = nextVoice_++;
     if (!device_) return id;
-    SDL_AudioSpec src{SDL_AUDIO_F32, e.channels, e.rate};
+    SDL_AudioSpec src{SDL_AUDIO_S16, e.channels, e.rate};
     SDL_AudioStream* s = SDL_CreateAudioStream(&src, nullptr);
     if (!s) return 0;
     // The voice's level: its own volume and pitch times its buss's (audio/sound_buss.h).
@@ -144,15 +202,22 @@ uint32_t Sfx::play(uint32_t sample, float volume, float pitch, uint32_t buss) {
     applyBuss(voice);
     // Bound first: a stream made without an output format holds nothing until it has one.
     const bool bound = audiodev::bindFx(s);
-    const bool put = SDL_PutAudioStreamData(s, e.pcm.data(), int(e.pcm.size() * sizeof(float)));
-    SDL_FlushAudioStream(s);
-    if (!bound || !put || SDL_GetAudioStreamAvailable(s) <= 0) ++stats_.lost;
-    if (log) SDL_Log("sfx:   %zu samples, %d Hz, %d ch, volume %.2f, bound %d, put %d", e.pcm.size(), e.rate, e.channels, double(volume), int(bound), int(put));
+    if (!bound) ++stats_.lost;
+    auto job = std::make_shared<Job>();
+    job->entry = it->second, job->stream = s;
+    voice.job = job;
+    if (!worker_.joinable()) worker_ = std::thread([this] { work(); });
+    {
+        std::lock_guard l(queueMutex_);
+        queue_.push_back(std::move(job));
+    }
+    wake_.notify_one();
+    if (log) SDL_Log("sfx:   %d Hz, %d ch, volume %.2f, bound %d", e.rate, e.channels, double(volume), int(bound));
     if (audiodev::dumpEnabled())
         SDL_Log("audiodump: sfx %s at frame %lld, wall %.0f ms, volume %.2f, buss %s %.1f dB", qbkey::name(sample).c_str(), audiodev::dumpFrames(1),
                 double(SDL_GetTicksNS()) / 1e6, double(volume), qbkey::name(buss).c_str(),
                 20.0 * std::log10(std::max(1e-5f, soundBusses().gainAt(voice.bussIndex))));
-    voices_.push_back(voice);
+    voices_.push_back(std::move(voice));
     return id;
 }
 
@@ -214,25 +279,37 @@ void Sfx::feed(Voice& v) {
     }
 }
 
+bool Sfx::sounding(const Voice& v) { return v.coming() || SDL_GetAudioStreamAvailable(v.stream) > 0; }
+
+void Sfx::silence(Voice& v) {
+    if (v.job) {
+        std::lock_guard l(v.job->m);
+        v.job->cancelled = true;
+    }
+    v.job.reset();
+    v.msv.reset();
+    SDL_ClearAudioStream(v.stream);
+}
+
 bool Sfx::playing(uint32_t voice) const {
     for (const Voice& v : voices_)
-        if (v.id == voice) return v.msv || SDL_GetAudioStreamAvailable(v.stream) > 0;
+        if (v.id == voice) return sounding(v);
     return false;
 }
 
 void Sfx::stop(uint32_t voice) {
     for (Voice& v : voices_)
-        if (v.id == voice) SDL_ClearAudioStream(v.stream), v.msv.reset();
+        if (v.id == voice) silence(v);
 }
 
 void Sfx::stopSample(uint32_t sample) {
     for (Voice& v : voices_)
-        if (v.sample == sample) SDL_ClearAudioStream(v.stream), v.msv.reset();
+        if (v.sample == sample) silence(v);
 }
 
 bool Sfx::samplePlaying(uint32_t sample) const {
     for (const Voice& v : voices_)
-        if (v.sample == sample && (v.paused || v.msv || SDL_GetAudioStreamAvailable(v.stream) > 0)) return true;
+        if (v.sample == sample && (v.paused || sounding(v))) return true;
     return false;
 }
 
@@ -240,8 +317,8 @@ void Sfx::stopBuss(uint32_t buss) {
     int cleared = 0, under = 0;  // GD04_SFXLOG: development aid
     for (Voice& v : voices_)
         if (buss && soundBusses().under(v.buss, buss)) {
-            const bool audible = v.msv || SDL_GetAudioStreamAvailable(v.stream) > 0;
-            SDL_ClearAudioStream(v.stream), v.msv.reset();
+            const bool audible = sounding(v);
+            silence(v);
             ++under, cleared += audible ? 1 : 0;
         }
     static const bool log = SDL_getenv("GD04_SFXLOG") != nullptr;
@@ -258,7 +335,7 @@ void Sfx::pauseBuss(uint32_t buss, bool paused) {
 }
 
 void Sfx::stopAll() {
-    for (Voice& v : voices_) audiodev::unbindFx(v.stream), SDL_DestroyAudioStream(v.stream);
+    for (Voice& v : voices_) silence(v), audiodev::unbindFx(v.stream), SDL_DestroyAudioStream(v.stream);
     voices_.clear();
 }
 
@@ -275,10 +352,15 @@ void Sfx::update() {
     for (Voice& v : voices_) {
         applyBuss(v);  // the busses' fades
         if (!v.paused) feed(v);
+        if (v.job && v.job->done) {
+            ++(v.job->ok ? stats_.decoded : stats_.failures);
+            if (v.job->lost) ++stats_.lost;
+            v.job.reset();
+        }
     }
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(),
                                  [](const Voice& v) {
-                                     if (v.paused || v.msv || SDL_GetAudioStreamAvailable(v.stream) > 0) return false;
+                                     if (v.paused || sounding(v)) return false;
                                      audiodev::unbindFx(v.stream);
                                      SDL_DestroyAudioStream(v.stream);
                                      return true;
@@ -289,9 +371,18 @@ void Sfx::update() {
 bool Sfx::pcm(uint32_t sample, std::vector<float>& out, int& rate, int& channels) {
     auto it = entries_.find(sample);
     if (it == entries_.end()) return false;
-    Entry& e = *it->second;
-    if (!e.decoded) decode(e);
-    if (e.bad || e.pcm.empty()) return false;
-    out = e.pcm, rate = e.rate, channels = e.channels;
+    Entry e;  // its own copy: the worker owns the other's data
+    e.disc = it->second->disc, e.start = it->second->start, e.rate = it->second->rate, e.channels = it->second->channels;
+    if (!load(e)) return false;
+    const size_t frames = e.adpcm[0].size() / psadpcm::kFrameBytes, ch = size_t(e.channels);
+    std::vector<int16_t> s(frames * psadpcm::kFrameSamples * ch);
+    for (size_t c = 0; c < ch; ++c) {
+        psadpcm::State st;
+        for (size_t f = 0; f < frames; ++f)
+            psadpcm::decodeFrame(e.adpcm[c].data() + f * psadpcm::kFrameBytes, st, s.data() + f * psadpcm::kFrameSamples * ch + c, ch);
+    }
+    out.resize(s.size());
+    for (size_t i = 0; i < s.size(); ++i) out[i] = float(s[i]) / 32768.0f;
+    rate = e.rate, channels = e.channels;
     return true;
 }

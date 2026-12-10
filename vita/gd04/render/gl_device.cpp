@@ -833,6 +833,7 @@ void VitaDevice::endFrame() {
     vglSwapBuffers(GL_FALSE);
     perf_.presentNs += SDL_GetTicksNS() - start;
     ++perf_.frames;
+    vita::frameShown();
     vita::logMemory();
     target_ = {};
 }
