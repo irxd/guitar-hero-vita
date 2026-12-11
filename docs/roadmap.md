@@ -9,11 +9,12 @@ Decided by the user (2026-12-11):
 - **Games are supported in the order of their PS2 releases: GH1 (done), GH2, GH Encore, GH3.** GH3's port is already far along (`games/gh3/`); it is public as source, but no VPK of it is released before its turn.
 - **Every release publishes a VPK of each supported game on its own, and the launcher's VPK with all of them.**
 - The launcher lists only the games whose disc image is in their data folder on the Vita. It stays a plain text list for now; a polished one like a native game's comes later.
+- **A way back to the launcher in each game's main menu**, preferably an added menu option (for example "Back to Launcher"), shown only when the game was started from the launcher: not in a game's own VPK. Until then, and as a shortcut after, L + R + Start + Select held a second.
 
 Proposed versions:
 - v0.3.3: patches 0079-0081 (GH1).
 - v0.4.0: Clone Hero lyrics, search and sorting in Custom Songs, fallback video (GH1). (A player reports a library of 200+ songs works well, 2026-12-11.)
-- v0.5.0: GH2, and the launcher's first release (GH1 and GH2).
+- v0.5.0: GH2, and the launcher's first release (GH1 and GH2), with the main menu's way back to it.
 - v0.6.0: GH Encore.
 - v0.7.0: GH3.
 - v0.8.0: other games' songs in every game, Clone Hero songs and controller settings shared; the polished launcher; faster loading.
