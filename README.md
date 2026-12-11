@@ -39,7 +39,7 @@ Settings, saves and the log (`ghvita.log`, attach it to bug reports) are also st
 
 ## Status
 
-**v0.3.3** removes the freezes when a menu screen opens and makes songs run smoother. v0.3.2 made the whammy follow how hard you push or shake. v0.3.1 fixed stutters in Clone Hero songs with many audio tracks, frame rate dips when many notes are on screen, and the guitarist's stretched arm. v0.3.0 added Clone Hero songs (song folders and `.sng`, with background videos and images), Audio Delay and Video Delay settings, and the 60 FPS Light performance mode (the new default). It also removed the short freezes when the crowd reacts to your playing, and made songs started from the menus run faster. v0.2.4 fixed memory use in long career sessions, and v0.2.3 a crash after about an hour of play. v0.2.0 brought 60 FPS, a PS2-style button layout using the rear touchpad or a controller's L2 / R2, and a new LiveArea. Tested on a retail PS Vita. Install steps, requirements and known issues: [docs/releases/v0.3.3.md](docs/releases/v0.3.3.md).
+**v0.4.0** adds lyrics, search and sorting, and shared background videos for Clone Hero songs. v0.3.3 removed the freezes when a menu screen opens and made songs run smoother. v0.3.2 made the whammy follow how hard you push or shake. v0.3.1 fixed stutters in Clone Hero songs with many audio tracks, frame rate dips when many notes are on screen, and the guitarist's stretched arm. v0.3.0 added Clone Hero songs (song folders and `.sng`, with background videos and images), Audio Delay and Video Delay settings, and the 60 FPS Light performance mode (the new default). It also removed the short freezes when the crowd reacts to your playing, and made songs started from the menus run faster. v0.2.4 fixed memory use in long career sessions, and v0.2.3 a crash after about an hour of play. v0.2.0 brought 60 FPS, a PS2-style button layout using the rear touchpad or a controller's L2 / R2, and a new LiveArea. Tested on a retail PS Vita. Install steps, requirements and known issues: [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
 
 Working on the Vita:
 
@@ -95,6 +95,13 @@ Since v0.3.0 the game plays Clone Hero song folders next to your disc's songs.
    as folders in the game.
 2. In Quick Play, press Triangle on the song list to open **Custom Songs**.
 
+In Custom Songs, Left / Right sort the songs by folder, title, artist, difficulty, length or newest,
+and Triangle opens a search by title, artist or folder. Your disc's songs are in the list too; they
+have no difficulty or length, so they come last in those two.
+
+Lyrics show at the top of the screen when the song has them. Enhanced Settings → Clone Hero Songs
+turns them (**Song Lyrics**) or the videos and pictures (**Song Backgrounds**) off.
+
 Background videos: the Vita cannot play a song's `video.webm` as it is. Convert your song folders
 with the **[song formatter](https://irxd.github.io/guitar-hero-vita/formatter/)** first (Chrome or
 Edge on a PC; it runs in your browser and uploads nothing). It adds a small `video_vita.mp4`. A
@@ -105,20 +112,23 @@ turns a song's 3 or more tracks into two, the guitar and everything else, so the
 decode. Such songs play without it too. If the song is already on your Vita, delete it there before
 copying the mixed one.
 
+A background for songs that have none: put videos or pictures in `ux0:data/ghvita/backgrounds/`.
+The formatter's **Background for other songs** converts a video for it. Each song picks one at
+random, and a video starts over when it ends.
+
 What plays behind the notes, the first that applies:
 
 1. Performance Mode set to Notes Only: nothing (black).
-2. The song folder has a `video_vita.mp4`: the video.
-3. The song has a `background.png` / `.jpg` (also inside a `.sng`): the picture.
-4. Otherwise: the stage, band and crowd, as with your disc's songs.
+2. Song Backgrounds is off: the stage, band and crowd.
+3. The song folder has a `video_vita.mp4`: the video.
+4. The song has a `background.png` / `.jpg` (also inside a `.sng`): the picture.
+5. There is something in `ux0:data/ghvita/backgrounds/`: one of those.
+6. Otherwise: the stage, band and crowd, as with your disc's songs.
 
-A `video_vita.mp4` that cannot be played (a damaged file) shows the stage, not the picture.
-
-To turn the video and picture off, set Options → Enhanced Settings → Performance Mode to
-Notes Only: every song then plays on black, with just the highway.
+A video or picture that cannot be played or shown is skipped.
 
 Not supported: drums, bass and vocals parts (they stay in the mix), open notes (left out; tap notes
-play as hammer-ons), lyrics (not shown yet; planned for a later version). A player reports that a library of more than 200 songs works well.
+play as hammer-ons). A player reports that a library of more than 200 songs works well.
 
 ## Performance
 
