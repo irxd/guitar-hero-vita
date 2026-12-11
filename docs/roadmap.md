@@ -31,4 +31,4 @@ Open:
   - Not tested: PS TV.
 - 2026-12-11: **GH3 moved in, the repository reorganized for several games** (user). GH3's own repository (gh3-vita, `76cca61`) is now `games/gh3/`, GH1 is `games/gh1/`; layout and how to add a game in `games/README.md`. One `upstream/` at the commit in `upstream.commit`; `tools/build-vita.sh <game>`, `tools/vita-loop.sh --game <game>` and `tools/build-launcher.sh` read `games/<game>/game.conf`. The launcher's list is made from those files.
   - Checked: both games' `eboot.bin` byte for byte as before the move; GH3's desktop build, both games' shader checks and GH1's song check pass. Hardware: two rounds of launcher, GH1, launcher, GH3, each left in the middle of a song, then each game as its own app: no crash, GH1 59.9 FPS, saves and settings unchanged. A start file read while still being uploaded made the launcher miss one network start: fixed.
-  - Releases: `tools/release-vita.sh` still makes the GH1 package only, its paths updated, not run yet.
+  - Releases: `tools/release-vita.sh` still makes the GH1 package only, its paths updated (first run for v0.3.3).

@@ -39,7 +39,7 @@ Settings, saves and the log (`ghvita.log`, attach it to bug reports) are also st
 
 ## Status
 
-**v0.3.2** makes the whammy follow how hard you push or shake. v0.3.1 fixed stutters in Clone Hero songs with many audio tracks, frame rate dips when many notes are on screen, and the guitarist's stretched arm. v0.3.0 added Clone Hero songs (song folders and `.sng`, with background videos and images), Audio Delay and Video Delay settings, and the 60 FPS Light performance mode (the new default). It also removed the short freezes when the crowd reacts to your playing, and made songs started from the menus run faster. v0.2.4 fixed memory use in long career sessions, and v0.2.3 a crash after about an hour of play. v0.2.0 brought 60 FPS, a PS2-style button layout using the rear touchpad or a controller's L2 / R2, and a new LiveArea. Tested on a retail PS Vita. Install steps, requirements and known issues: [docs/releases/v0.3.1.md](docs/releases/v0.3.1.md).
+**v0.3.3** removes the freezes when a menu screen opens and makes songs run smoother. v0.3.2 made the whammy follow how hard you push or shake. v0.3.1 fixed stutters in Clone Hero songs with many audio tracks, frame rate dips when many notes are on screen, and the guitarist's stretched arm. v0.3.0 added Clone Hero songs (song folders and `.sng`, with background videos and images), Audio Delay and Video Delay settings, and the 60 FPS Light performance mode (the new default). It also removed the short freezes when the crowd reacts to your playing, and made songs started from the menus run faster. v0.2.4 fixed memory use in long career sessions, and v0.2.3 a crash after about an hour of play. v0.2.0 brought 60 FPS, a PS2-style button layout using the rear touchpad or a controller's L2 / R2, and a new LiveArea. Tested on a retail PS Vita. Install steps, requirements and known issues: [docs/releases/v0.3.3.md](docs/releases/v0.3.3.md).
 
 Working on the Vita:
 
@@ -118,7 +118,7 @@ To turn the video and picture off, set Options → Enhanced Settings → Perform
 Notes Only: every song then plays on black, with just the highway.
 
 Not supported: drums, bass and vocals parts (they stay in the mix), open notes (left out; tap notes
-play as hammer-ons), lyrics (not shown yet; planned for a later version). Not tested yet with large song libraries: tell us how yours does.
+play as hammer-ons), lyrics (not shown yet; planned for a later version). A player reports that a library of more than 200 songs works well.
 
 ## Performance
 
