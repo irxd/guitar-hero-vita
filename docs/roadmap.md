@@ -13,7 +13,8 @@ Decided by the user (2026-12-11):
 
 Proposed versions:
 - v0.3.3: patches 0079-0081 (GH1).
-- v0.4.0: Clone Hero lyrics, search and sorting in Custom Songs, fallback video (GH1). Release prepared 2026-12-11. (A player reports a library of 200+ songs works well, 2026-12-11.)
+- v0.4.0: Clone Hero lyrics, search and sorting in Custom Songs, fallback video (GH1). Published 2026-12-11. (A player reports a library of 200+ songs works well, 2026-12-11.)
+- v0.4.1: the band plays in Clone Hero songs (GH1).
 - v0.5.0: GH2, and the launcher's first release (GH1 and GH2), with the main menu's way back to it.
 - v0.6.0: GH Encore.
 - v0.7.0: GH3.
