@@ -74,8 +74,14 @@ void listDir(const std::string& dir, std::vector<std::string>& files, std::vecto
 }
 
 // GH1's fonts have ASCII only: Clone Hero's rich-text tags (<color=...>)
-// are dropped and other characters become '?'.
+// are dropped, accented Latin letters lose their accent, curly quotes and
+// dashes become plain ones, and other characters '?'.
 std::string cleanText(const std::string& s) {
+    // U+00C0-U+00FF and U+0100-U+017F, one letter each.
+    static constexpr char kLatin1[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    static constexpr char kLatinA[] =
+        "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    static_assert(sizeof kLatin1 == 64 + 1 && sizeof kLatinA == 128 + 1);
     std::string out;
     for (size_t i = 0; i < s.size(); ++i) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -86,8 +92,21 @@ std::string cleanText(const std::string& s) {
                 continue;
             }
         }
-        if (c >= 0x20 && c < 0x7F) out += char(c);
-        else if (c >= 0xC0) out += '?';  // a UTF-8 lead byte; continuation bytes (0x80-0xBF) are skipped
+        if (c >= 0x20 && c < 0x7F) {
+            out += char(c);
+            continue;
+        }
+        if (c < 0xC0) continue;  // a control character or a UTF-8 continuation byte
+        auto next = [&](size_t k) { return i + k < s.size() ? unsigned(static_cast<unsigned char>(s[i + k])) & 0x3F : 0u; };
+        unsigned u = c < 0xE0 ? (c & 0x1Fu) << 6 | next(1) : c < 0xF0 ? (c & 0x0Fu) << 12 | next(1) << 6 | next(2) : 0xFFFFu;
+        if (u >= 0xC0 && u < 0x100) out += kLatin1[u - 0xC0];
+        else if (u >= 0x100 && u < 0x180) out += kLatinA[u - 0x100];
+        else if (u == 0xA0) out += ' ';
+        else if (u == 0x2018 || u == 0x2019) out += '\'';
+        else if (u == 0x201C || u == 0x201D) out += '"';
+        else if (u >= 0x2010 && u <= 0x2015) out += '-';
+        else if (u == 0x2026) out += "...";
+        else out += '?';
     }
     return trim(out);
 }
@@ -125,6 +144,8 @@ struct RawChart {
     std::array<RawDiff, kDifficultyCount> diffs;
     int endTick = -1;           // the "end" event, if any
     double offsetMs = 0;        // .chart Offset
+    std::vector<std::pair<int, std::string>> lyrics;  // tick, syllable (as stored)
+    std::vector<std::pair<int, int>> lyricPhrases;    // tick range; end -1: not given
 };
 
 bool inRange(const std::vector<std::pair<int, int>>& ranges, int tick) {
@@ -133,7 +154,69 @@ bool inRange(const std::vector<std::pair<int, int>>& ranges, int tick) {
     return false;
 }
 
-Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
+// The chart's syllables as lines of text, with the time each is sung. In a
+// syllable a '-' at the end joins it to the next, '=' does with a hyphen, '+'
+// holds the one before (no text), and the rest of the signs mark how it is
+// sung. `ms`: a chart tick's time.
+template <class Ms>
+Lyrics buildLyrics(RawChart& rc, Ms ms) {
+    Lyrics out;
+    auto byTick = [](const auto& a, const auto& b) { return a.first < b.first; };
+    std::stable_sort(rc.lyrics.begin(), rc.lyrics.end(), byTick);
+    std::stable_sort(rc.lyricPhrases.begin(), rc.lyricPhrases.end(), byTick);
+    const auto& phrases = rc.lyricPhrases;
+    size_t phrase = 0;       // phrases started so far
+    std::vector<int> lineEnd;  // each line's phrase end tick, or -1
+    bool joined = false;     // the next syllable continues the word
+    double lastMs = 0;
+    constexpr size_t kLongLine = 44;
+    for (const auto& [tick, stored] : rc.lyrics) {
+        std::string t = cleanText(stored);
+        const bool held = !t.empty() && t[0] == '+';
+        while (!t.empty() && std::strchr("#^*%$/+", t.back())) t.pop_back();
+        bool join = false, hyphen = false;
+        if (!t.empty() && (t.back() == '-' || t.back() == '=')) join = true, hyphen = t.back() == '=', t.pop_back();
+        while (!t.empty() && std::strchr("#^*%$/+", t.back())) t.pop_back();
+        if (held) t.clear();
+        for (char& c : t) c = c == '_' ? ' ' : c == '=' ? '-' : c;
+        t = trim(t);
+        if (t.empty()) {
+            if (held && join && !out.empty() && !out.back().text.empty() && out.back().text.back() == ' ') {  // "+-": the word goes on
+                out.back().text.pop_back();
+                out.back().marks.back().second = out.back().text.size();
+                joined = true;
+            }
+            continue;
+        }
+        bool newLine = out.empty();
+        while (phrase < phrases.size() && phrases[phrase].first <= tick) ++phrase, newLine = true;
+        const double at = ms(tick);
+        if (!newLine && at - lastMs > (phrases.empty() ? 1500 : 6000)) newLine = true;
+        if (!newLine && !joined && out.back().text.size() >= kLongLine) newLine = true;
+        if (newLine) {
+            out.push_back({});
+            out.back().startMs = float(at);
+            lineEnd.push_back(phrase > 0 ? phrases[phrase - 1].second : -1);
+        }
+        LyricLine& line = out.back();
+        line.text += t;
+        line.text += hyphen ? "-" : join ? "" : " ";
+        line.marks.push_back({float(at), line.text.size()});
+        joined = join, lastMs = at;
+    }
+    for (size_t i = 0; i < out.size(); ++i) {
+        LyricLine& line = out[i];
+        while (!line.text.empty() && line.text.back() == ' ') line.text.pop_back();
+        for (auto& m : line.marks) m.second = std::min(m.second, line.text.size());
+        const float last = line.marks.back().first;
+        float end = lineEnd[i] >= 0 ? float(ms(lineEnd[i])) : last + 1500.0f;
+        if (i + 1 < out.size()) end = std::min(end, out[i + 1].startMs);
+        line.endMs = std::max(end, last);
+    }
+    return out;
+}
+
+Song finish(RawChart& rc, const IniInfo& ini, const char* what, Lyrics* lyrics) {
     Song song;
     const int res = std::max(1, rc.resolution);
     // The game counts 480 ticks a beat everywhere (the score of a sustain, the
@@ -237,8 +320,16 @@ Song finish(RawChart& rc, const IniInfo& ini, const char* what) {
         const double measure = song.tempo.tickToMeasure(tick * scale);
         song.beats.push_back({float(ms(tick)), std::abs(measure - std::round(measure)) < 1e-6});
     }
+    if (lyrics) *lyrics = buildLyrics(rc, ms);
     if (opens) SDL_Log("ch: %s: %d open notes dropped (GH1 has none)", what, opens);
     return song;
+}
+
+// A lyrics event: "phrase_start", "phrase_end" or "lyric Hel-".
+void songEvent(RawChart& rc, int tick, const std::string& ev) {
+    if (ev.rfind("lyric ", 0) == 0) rc.lyrics.push_back({tick, ev.substr(6)});
+    else if (ev == "phrase_start") rc.lyricPhrases.push_back({tick, -1});
+    else if (ev == "phrase_end" && !rc.lyricPhrases.empty() && rc.lyricPhrases.back().second < 0) rc.lyricPhrases.back().second = tick;
 }
 
 // --- .chart (text) ----------------------------------------------------------
@@ -293,10 +384,11 @@ RawChart parseChart(const std::string& text) {
                 sync.push_back(e);
             }
         } else if (section == "events") {
-            if (t == "E" && value.find("end") != std::string::npos) {
-                const size_t q = value.find('"');
-                const std::string ev = q == std::string::npos ? "" : value.substr(q + 1, value.rfind('"') - q - 1);
+            if (t == "E") {
+                const size_t q = value.find('"'), q2 = value.rfind('"');
+                const std::string ev = q == std::string::npos || q2 <= q ? "" : value.substr(q + 1, q2 - q - 1);
                 if (ev == "end" || ev == "[end]") rc.endTick = tick;
+                else songEvent(rc, tick, ev);
             }
         } else if (auto it = kDiffs.find(section); it != kDiffs.end()) {
             RawDiff& rd = rc.diffs[size_t(it->second)];
@@ -386,6 +478,22 @@ RawChart parseMidiChart(const MidiFile& midi, const MidiTrack& guitar) {
     if (const MidiTrack* events = findTrack(midi, "EVENTS"))
         for (const MidiEvent& e : events->events)
             if (e.status == 0xFF && e.data1 == 0x01 && (e.text == "end" || e.text == "[end]")) rc.endTick = int(e.tick);
+    // Lyrics: the vocals' text events, a line per phrase note (105, or 106
+    // for the second player's).
+    if (const MidiTrack* vocals = findTrack(midi, "PART VOCALS")) {
+        int start105 = -1, start106 = -1;
+        std::vector<std::pair<int, int>> second;
+        for (const MidiEvent& e : vocals->events) {
+            if (e.status == 0xFF && (e.data1 == 0x05 || e.data1 == 0x01)) {
+                if (!e.text.empty() && e.text[0] != '[') rc.lyrics.push_back({int(e.tick), e.text});
+            } else if ((e.isNoteOn() || e.isNoteOff()) && (e.data1 == 105 || e.data1 == 106)) {
+                int& start = e.data1 == 105 ? start105 : start106;
+                if (e.isNoteOn()) start = int(e.tick);
+                else if (start >= 0) (e.data1 == 105 ? rc.lyricPhrases : second).push_back({start, int(e.tick)}), start = -1;
+            }
+        }
+        if (rc.lyricPhrases.empty()) rc.lyricPhrases = std::move(second);
+    }
     return rc;
 }
 
@@ -930,6 +1038,12 @@ std::vector<std::string> stemFiles(const SongFiles& files) {
     return out;
 }
 
+// What the menus know of each scanned song, by its path; the last loaded
+// song's lyrics (both the main thread's only).
+std::map<std::string, SongMeta> gMeta;
+std::string gLyricsPath;
+Lyrics gLyrics;
+
 std::string idOf(const std::string& rel) {
     std::string id = "ch_";
     for (char c : lower(rel)) id += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
@@ -985,6 +1099,12 @@ void addSong(const std::string& path, const std::string& rel, const std::string&
     s.foreignDisc = 0;
     s.foreignSong = int(out.size());
     s.foreignLabel = label;
+    SongMeta meta;
+    meta.difficulty = std::max(-1, ini.diffGuitar);
+    meta.lengthMs = ini.songLengthMs;
+    struct stat st {};
+    if (stat((path.back() == '/' ? path.substr(0, path.size() - 1) : path).c_str(), &st) == 0) meta.addedTime = int64_t(st.st_mtime);
+    gMeta[path] = meta;
     out.push_back(std::move(s));
 }
 
@@ -1075,18 +1195,27 @@ std::vector<SongInfo> scan(const std::string& root) {
     return out;
 }
 
-Song songFromChart(const std::string& chartText, const IniInfo& ini) {
+Song songFromChart(const std::string& chartText, const IniInfo& ini, Lyrics* lyrics) {
     RawChart rc = parseChart(chartText);
-    return finish(rc, ini, "notes.chart");
+    return finish(rc, ini, "notes.chart", lyrics);
 }
 
-Song songFromMidi(const MidiFile& midi, const IniInfo& ini) {
+Song songFromMidi(const MidiFile& midi, const IniInfo& ini, Lyrics* lyrics) {
     if (const MidiTrack* guitar = findTrack(midi, "PART GUITAR")) {
         RawChart rc = parseMidiChart(midi, *guitar);
-        return finish(rc, ini, "notes.mid");
+        return finish(rc, ini, "notes.mid", lyrics);
     }
     if (findTrack(midi, "T1 GEMS")) return buildSong(midi);  // a GH1-format MIDI
     throw std::runtime_error("notes.mid has no PART GUITAR track");
+}
+
+const Lyrics* loadedLyrics(const SongInfo& info) {
+    return info.audioPath == gLyricsPath && !gLyrics.empty() ? &gLyrics : nullptr;
+}
+
+const SongMeta* songMeta(const SongInfo& info) {
+    const auto it = gMeta.find(info.audioPath);
+    return it == gMeta.end() ? nullptr : &it->second;
 }
 
 Song loadSong(const SongInfo& info) {
@@ -1098,10 +1227,11 @@ Song loadSong(const SongInfo& info) {
     if (chartName.empty() || !files->read(chartName, chart)) throw std::runtime_error("cannot read " + info.midiPath);
     const uint64_t t0 = SDL_GetTicksNS();
     const bool midi = endsWith(lower(chartName), ".mid");
-    Song song = midi ? songFromMidi(parseMidi(Bytes(chart.begin(), chart.end())), ini) : songFromChart(chart, ini);
-    SDL_Log("ch: %s: %u / %u / %u / %u notes (easy..expert), %.0f ms", info.midiPath.c_str(),
+    gLyricsPath = info.audioPath, gLyrics.clear();
+    Song song = midi ? songFromMidi(parseMidi(Bytes(chart.begin(), chart.end())), ini, &gLyrics) : songFromChart(chart, ini, &gLyrics);
+    SDL_Log("ch: %s: %u / %u / %u / %u notes (easy..expert), %u lines of lyrics, %.0f ms", info.midiPath.c_str(),
             unsigned(song.charts[0].gems.size()), unsigned(song.charts[1].gems.size()), unsigned(song.charts[2].gems.size()),
-            unsigned(song.charts[3].gems.size()),
+            unsigned(song.charts[3].gems.size()), unsigned(gLyrics.size()),
             double(SDL_GetTicksNS() - t0) / 1e6);
     return song;
 }

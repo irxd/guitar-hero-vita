@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -39,6 +40,7 @@ namespace {
 constexpr SceVideodecType kCodec = SCE_VIDEODEC_TYPE_HW_AVCDEC;
 constexpr unsigned kMaxW = 1280, kMaxH = 720;  // the largest video the port opens
 constexpr unsigned kRefFrames = 4;             // the web formatter's encodes use fewer
+constexpr const char* kSharedDir = "ux0:data/ghvita/backgrounds/";
 constexpr int kShown = 4;                      // buffers a shown picture rotates through
 constexpr int kScratch = kShown;               // the extra buffer for decoded, not shown, pictures
 constexpr int kMaxDecodesPerFrame = 6;         // catching up; more and the frame stalls
@@ -187,6 +189,7 @@ void freeVram(void* p) {
 struct SongVideo::Impl {
     std::string path;
     double startMs = 0;
+    double loopMs = 0;  // > 0: the video starts over after this long (a shared background)
     SceUID file = -1;
     int64_t fileSize = 0;
     uint8_t cache[16384];
@@ -382,10 +385,12 @@ struct SongVideo::Impl {
     }
 
     // Starts again from the key frame at or before sample `s`.
-    void seek(size_t s) {
+    // Without `flush` the decoder takes the key frame as its next picture (a
+    // loop): a flush holds the first picture after it up ~30 ms.
+    void seek(size_t s, bool flush = true) {
         auto k = std::upper_bound(keys.begin(), keys.end(), s);
         next = k == keys.begin() ? 0 : *(k - 1);
-        sceAvcdecDecodeFlush(&ctrl);
+        if (flush) sceAvcdecDecodeFlush(&ctrl);
         ++seeks;
     }
 
@@ -488,7 +493,34 @@ std::unique_ptr<SongVideo> SongVideo::openImage(const ch::SongFiles& files, cons
     return v;
 }
 
+// The backgrounds for songs without one of their own: the videos and images
+// in kSharedDir, one at random a song (never the same twice in a row).
+std::unique_ptr<SongVideo> SongVideo::openShared() {
+    const std::unique_ptr<ch::SongFiles> files = ch::SongFiles::open(kSharedDir);
+    if (!files) return nullptr;
+    std::vector<std::string> usable;
+    for (const std::string& n : files->names()) {
+        std::string l = n;
+        for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (l[0] == '.') continue;
+        for (const char* ext : {".mp4", ".png", ".jpg", ".jpeg"})
+            if (l.ends_with(ext)) usable.push_back(n);
+    }
+    if (usable.empty()) return nullptr;
+    static std::string last;
+    if (usable.size() > 1) std::erase(usable, last);
+    last = usable[size_t(SDL_rand(Sint32(usable.size())))];
+    std::string ext = last.substr(last.find_last_of('.'));
+    for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return ext == ".mp4" ? openMp4(files->path() + last, 0, true) : openImage(*files, last);
+}
+
 std::unique_ptr<SongVideo> SongVideo::open(const std::string& songPath) {
+    if (auto own = openOwn(songPath)) return own;
+    return openShared();
+}
+
+std::unique_ptr<SongVideo> SongVideo::openOwn(const std::string& songPath) {
     const std::unique_ptr<ch::SongFiles> files = ch::SongFiles::open(songPath);
     if (!files) return nullptr;
     const double startMs = ch::parseIni(files->iniText()).videoStartMs;
@@ -515,13 +547,17 @@ std::unique_ptr<SongVideo> SongVideo::open(const std::string& songPath) {
                     files->package() ? "/" : "", o.c_str());
         return image();
     }
-    const std::string path = songPath + converted;
+    if (auto video = openMp4(songPath + converted, startMs, false)) return video;
+    return image();
+}
+
+std::unique_ptr<SongVideo> SongVideo::openMp4(const std::string& path, double startMs, bool loop) {
     const uint64_t t0 = sceKernelGetProcessTimeWide();
     auto impl = std::make_unique<Impl>();
     impl->path = path;
     impl->startMs = startMs;
     impl->file = sceIoOpen(path.c_str(), SCE_O_RDONLY, 0);
-    if (impl->file < 0) return image();
+    if (impl->file < 0) return nullptr;
     impl->fileSize = sceIoLseek(impl->file, 0, SCE_SEEK_END);
     if (impl->fileSize <= 0 || !MP4D_open(&impl->mp4, &Impl::read, impl.get(), impl->fileSize)) {
         SDL_Log("song video: %s: not an MP4 file", path.c_str());
@@ -564,6 +600,10 @@ std::unique_ptr<SongVideo> SongVideo::open(const std::string& songPath) {
         }
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+    if (loop && impl->samples.size() > 1) {  // the last picture stays as long as an average one
+        const double last = impl->samples.back().ms;
+        impl->loopMs = last + last / double(impl->samples.size() - 1);
+    }
     const Impl& m = *impl;
     SDL_Log("song video: %s: %ux%u, %u pictures (%u key frames), %.1f s, start %+.0f ms; opened in %.0f ms", path.c_str(),
             m.width, m.height, unsigned(m.samples.size()), unsigned(m.keys.size()), m.samples.back().ms / 1000.0, startMs,
@@ -592,7 +632,11 @@ int SongVideo::frame(double songMs, float& u1, float& v1) {
     }
     Impl& m = *impl_;
     u1 = float(m.width) / float(m.pitch), v1 = float(m.height) / float(m.padH);
-    const double vt = songMs + m.startMs;
+    double vt = songMs + m.startMs;
+    if (m.loopMs > 0) {
+        vt = std::fmod(vt, m.loopMs);
+        if (vt < 0) vt += m.loopMs;  // before the song's start
+    }
     // The last picture due at video time vt.
     const auto due = std::upper_bound(m.samples.begin(), m.samples.end(), vt, [](double t, const Sample& s) { return t < s.ms; });
     if (due == m.samples.begin()) {
@@ -600,7 +644,11 @@ int SongVideo::frame(double songMs, float& u1, float& v1) {
         return -1;
     }
     const size_t target = size_t(due - m.samples.begin()) - 1;
-    if (m.shown >= 0 && target + 2 < m.shownSample) m.seek(target), m.shown = -1;  // went back (a restart)
+    if (m.shown >= 0 && target + 2 < m.shownSample) {  // went back: a restart, or a shared background starting over
+        m.seek(target, m.loopMs <= 0);
+        if (m.loopMs > 0) m.shownSample = target;  // its last picture stays until the first is there
+        else m.shown = -1;
+    }
     else if (target >= m.next + kSeekAhead) {
         auto k = std::upper_bound(m.keys.begin(), m.keys.end(), target);
         if (k != m.keys.begin() && *(k - 1) > m.next) m.seek(target);  // far behind: from the last key frame
@@ -619,6 +667,7 @@ int SongVideo::frame(double songMs, float& u1, float& v1) {
     if (const double ms = double(sceKernelGetProcessTimeWide() - f0) / 1000.0; ms > 6.0 && periodicReports())
         SDL_Log("song video: slow frame at song %.2f s: %.1f ms, %d picture(s), %u KB, read %.1f ms, decode %.1f ms", songMs / 1000.0, ms,
                 decoded, unsigned(m.frameBytes / 1024), m.frameReadMs, m.frameDecodeMs);
+    if (vt < m.statsAtMs) m.statsAtMs = vt;
     if (vt - m.statsAtMs >= 10000) {
         if (m.decodes && periodicReports())
             SDL_Log("song video: %d decodes, %.2f ms each, %d seeks, %d not read in time", m.decodes, m.decodeMs / m.decodes, m.seeks,

@@ -14,8 +14,8 @@
 //
 // Only the guitar part (PART GUITAR / *Single) is played: GH1 has one
 // instrument. Clone Hero features GH1 does not have are mapped: tap notes play
-// as HOPOs, open notes are dropped (logged with their count). Not read:
-// lyrics, the other instruments' parts. Videos and background images are
+// as HOPOs, open notes are dropped (logged with their count). The vocals'
+// lyrics are read for lyrics_view.h. Not read: the other instruments' parts. Videos and background images are
 // song_video.h's.
 //
 // Everything a reader needs is in the SongInfo (audioPath = the song's
@@ -23,8 +23,10 @@
 // main thread and the preview worker share no state.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "data/midi.h"
@@ -46,6 +48,26 @@ struct IniInfo {
     int sustainCutoff = 0;       // sustain_cutoff_threshold, in ticks; 0: not given
     int diffGuitar = -2;         // diff_guitar; -1: the song has no guitar part; -2: not given
 };
+// A line of lyrics: shown from a little before startMs to endMs; marks: from
+// each time on, the first `second` characters of `text` have been sung.
+struct LyricLine {
+    float startMs = 0, endMs = 0;
+    std::string text;
+    std::vector<std::pair<float, size_t>> marks;
+};
+using Lyrics = std::vector<LyricLine>;
+
+// What Custom Songs sorts by, beyond SongInfo.
+struct SongMeta {
+    int difficulty = -1;    // diff_guitar; -1: not given
+    double lengthMs = 0;    // song_length; 0: not given
+    int64_t addedTime = 0;  // when the folder or package came to the memory card (s); 0: not known
+};
+// Of a scanned song; null for any other.
+const SongMeta* songMeta(const SongInfo& info);
+// The lyrics of the song loadSong() loaded last, when it is this one and has any.
+const Lyrics* loadedLyrics(const SongInfo& info);
+
 IniInfo parseIni(const std::string& text);
 
 // The folder for files the reader keeps between sessions (MP3 seek tables),
@@ -72,8 +94,9 @@ Song loadSong(const SongInfo& info);
 
 // The same from a chart's text / a parsed MIDI file (also for the desktop
 // check, vita/tests/ch_songs_check.cpp).
-Song songFromChart(const std::string& chartText, const IniInfo& ini);
-Song songFromMidi(const MidiFile& midi, const IniInfo& ini);
+// Their lyrics go to `lyrics` when given.
+Song songFromChart(const std::string& chartText, const IniInfo& ini, Lyrics* lyrics = nullptr);
+Song songFromMidi(const MidiFile& midi, const IniInfo& ini, Lyrics* lyrics = nullptr);
 
 // The song's stems as one PcmSource: with a guitar stem and others, the
 // guitar in channels 0-1 (muted on a miss) and the others mixed in 2-3; else

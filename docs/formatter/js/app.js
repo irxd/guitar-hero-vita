@@ -12,7 +12,7 @@ import { ZipWriter } from './zip.js';
 
 const $ = (s) => document.querySelector(s);
 const canPickFolder = 'showDirectoryPicker' in window;
-const state = { songs: [], busy: false, done: false, abort: null };
+const state = { songs: [], background: null, busy: false, done: false, abort: null };
 const mb = (n) => (n < 10485760 ? (n / 1048576).toFixed(1) : Math.round(n / 1048576)) + ' MB';
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
@@ -22,6 +22,13 @@ const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
 function init() {
   $('#pick-row').addEventListener('click', () => $('#dir').click());
   $('#dir').addEventListener('change', async (e) => { const files = pickedFiles(e.target.files); e.target.value = ''; await setFiles(files); });
+  $('#bg-row').addEventListener('click', () => $('#bg').click());
+  $('#bg').addEventListener('change', (e) => {
+    state.background = e.target.files[0] || null;
+    state.done = false;
+    e.target.value = '';
+    render();
+  });
   const drop = $('#drop');
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', (e) => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('over'); });
@@ -69,20 +76,23 @@ function render() {
     return `<div class="item ${s.status}"><span class="label">${esc(s.dir || s.name)}${issues}</span><span class="meta">${esc(what)}</span></div>`;
   }).join('') + (state.songs.length > 200 ? `<div class="item"><span class="label">… and ${state.songs.length - 200} more</span></div>` : '');
   $('#zip-note').textContent = $('#zip').checked ? 'songs.zip, to unzip on the PC' : 'Off: saved straight into a folder you pick';
+  $('#bg-note').textContent = state.background ? state.background.name : 'Optional. Plays in songs that have no video of their own';
+  $('#bg-row').classList.toggle('ok', !!state.background);
+  $('#bg-row').disabled = state.busy;
   const many = songs.filter((s) => s.tracks >= MIX_FROM).length;
   $('#mix-note').textContent = !audioEncodeAvailable() ? 'This browser cannot: use Chrome or Edge'
     : !$('#mix').checked ? 'Optional. Off: every audio track kept as it is'
     : `Songs with ${MIX_FROM} or more tracks become two, guitar and the rest` + (songs.length ? ` (${many} song${many === 1 ? '' : 's'})` : '');
   $('#mix').disabled = state.busy || !audioEncodeAvailable();
   const go = $('#go');
-  go.disabled = !state.busy && (!songs.length || !webCodecsAvailable());
+  go.disabled = !state.busy && ((!songs.length && !state.background) || !webCodecsAvailable());
   go.querySelector('span').textContent = state.busy ? 'Stop' : 'Format';
   if (!state.busy) {
-    $('#status').textContent = state.done ? 'Done' : songs.length ? 'Ready' : 'Choose your songs';
+    $('#status').textContent = state.done ? 'Done' : songs.length || state.background ? 'Ready' : 'Choose your songs';
     $('#status-sub').textContent = state.done ? 'See below for where they go'
       : songs.length ? `${videos.length} video${videos.length === 1 ? '' : 's'} to convert, about as many minutes as the songs at most`
         + (mixes.length ? `; ${mixes.length} song${mixes.length === 1 ? '' : 's'} to mix` : '')
-      : 'Drop folders here, or choose a folder';
+      : state.background ? '1 background video to convert' : 'Drop folders here, or choose a folder';
   }
   $('#done').hidden = !state.done;
 }
@@ -108,7 +118,8 @@ async function run() {
   const zip = toZip ? new ZipWriter() : null;
   const songs = state.songs.filter((s) => !s.skip);
   const weightOf = (s) => (s.video ? s.video.file.size : 0) + (willMix(s) ? s.audioBytes : 0) + 1;
-  const total = sum(songs, weightOf);
+  const bg = state.background;
+  const total = sum(songs, weightOf) + (bg ? bg.size : 0);
   let doneBytes = 0;
   const bar = $('#bar');
   bar.hidden = false;
@@ -191,6 +202,19 @@ async function run() {
       doneBytes += weight;
       setBar(doneBytes / total);
       renderItem(song);
+    }
+    if (bg) {
+      $('#status').textContent = 'Background video';
+      const { blob } = await convertVideo(bg, {
+        signal: state.abort.signal,
+        onProgress: (f) => {
+          setBar((doneBytes + bg.size * f) / total);
+          $('#status-sub').textContent = `${bg.name}: ${Math.round(f * 100)}%`;
+        },
+      });
+      const path = 'backgrounds/' + bg.name.replace(/\.[^.]*$/, '') + '.mp4';
+      if (zip) await zip.add(path, blob);
+      else await writeFile(root, path, blob);
     }
     if (zip) save(zip.blob(), 'songs.zip');
     state.done = true;

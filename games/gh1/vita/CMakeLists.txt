@@ -74,7 +74,7 @@ set(GD01_SOURCES
   scene/anim.cpp scene/particles.cpp scene/character.cpp scene/clip.cpp scene/scene.cpp
   video/mpeg2.cpp video/pss.cpp
   ui/panel.cpp ui/select_panels.cpp ui/tutorial_panel.cpp ui/game_panels.cpp ui/career_objects.cpp
-  ui/ui_resources.cpp ui/pc_strings.cpp ui/gamepad_panel.cpp ui/ui_system.cpp ui/custom_songs_panel.cpp
+  ui/ui_resources.cpp ui/pc_strings.cpp ui/gamepad_panel.cpp ui/ui_system.cpp
   platform/gpu_select.cpp platform/paths.cpp platform/app_icon.cpp
 )
 list(TRANSFORM GD01_SOURCES PREPEND "${GD01_SRC}/")
@@ -83,7 +83,9 @@ add_executable(ghvita ${GD01_SOURCES} src/vita_platform.cpp src/gl_thread.cpp ${
   # Custom Songs (gd01 1.1.16): Clone Hero song folders on the Vita, in place of
   # game/foreign_songs.cpp (other games' discs, gd-engine-core readers).
   # (folders or .sng packages, src/song_files.cpp).
-  src/foreign_songs_vita.cpp src/ch_songs.cpp src/song_files.cpp
+  src/foreign_songs_vita.cpp src/ch_songs.cpp src/song_files.cpp src/lyrics_view.cpp
+  # Their list, with search and sorting, in place of ui/custom_songs_panel.cpp.
+  src/custom_songs_vita.cpp
   # Their background videos (video_vita.mp4), on the hardware H.264 decoder,
   # or background images.
   src/song_video.cpp

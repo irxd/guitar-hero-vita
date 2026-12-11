@@ -1,0 +1,132 @@
+diff --git a/gd-game-01/engine/src/app.cpp b/gd-game-01/engine/src/app.cpp
+--- a/gd-game-01/engine/src/app.cpp
++++ b/gd-game-01/engine/src/app.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-11: PS Vita: a Clone Hero song's lyrics, a switch for its background; Triangle / the yellow fret searches in Custom Songs.
+ // Modified by irxd on 2026-12-10: PS Vita: the menu music loads on a worker thread (the menu froze 0.9 s each time it started).
+ // Modified by irxd on 2026-12-10: PS Vita: a stick's or a shake's whammy follows its strength.
+ // Modified by irxd on 2026-12-10: PS Vita: Shake for Whammy and Rear Touch Strum on by default.
+@@ -82,6 +83,8 @@
+ #if defined(__vita__)
+ #include "movie_worker.h"  // the Vita port's vita/src: movies decoded on another core
+ #include "preview_loader.h"  // the Vita port's vita/src: song previews built on another core
++#include "ch_songs.h"
++#include "lyrics_view.h"
+ #include "song_video.h"  // the Vita port's vita/src: Clone Hero background videos
+ #include "vita_profile.h"  // the Vita port's vita/src: frame phase timing
+ #include "vita_settings.h"  // the Vita port's vita/src: settings the Vita does not show
+@@ -233,6 +236,9 @@ std::map<std::string, Json> profileValues(bool deck) {
+     // in 1.1.16): it builds upscaled copies of the menu textures, and video
+     // memory is the Vita's tightest budget; the setting is hidden on the Vita.
+     d["sharp_ui"] = b(false);
++    // Clone Hero songs' lyrics and backgrounds (settings of the Vita's own).
++    d["lyrics"] = b(true);
++    d["song_backgrounds"] = b(true);
+     // No FPS counter on a fresh install (upstream 1.1.16 turned it on); the
+     // player can still turn it on in Enhanced Settings.
+     d["fps_counter"] = b(false);
+@@ -580,6 +586,7 @@ private:
+         vitaVideo_.reset();
+     }
+     void vitaDrawVideo(float songMs);
++    vita::LyricsView vitaLyrics_;  // a Clone Hero song's lyrics (none otherwise)
+     static constexpr int kVitaCrowdMembers = 8;    // Crowd on: the most 3D members (30 FPS)
+     static constexpr int kVitaCrowdMembers60 = 4;  // the same at 60 FPS (user, 2026-11-12: ~2 ms of the 60 FPS frame)
+ #endif
+@@ -1182,6 +1189,8 @@ void App::startSong(size_t index, ControllerMode mode) {
+         }
+         song_ = std::move(song);
+ #if defined(__vita__)
++        const ch::Lyrics* lyrics = info.foreign() ? ch::loadedLyrics(info) : nullptr;
++        vitaLyrics_.set(lyrics ? *lyrics : ch::Lyrics{});
+         const bool vitaVenueDropped = venue_ != nullptr;  // a retry (or --song's next song): no frames since
+ #endif
+         venue_.reset();
+@@ -1211,7 +1220,7 @@ void App::startSong(size_t index, ControllerMode mode) {
+         // A Clone Hero song with a background video: the video in place of the venue
+         // (none with Notes Only, which shows the notes alone).
+         vitaCloseVideo();
+-        if (!vitaNotesOnly_ && info.foreign() && (vitaVideo_ = vita::SongVideo::open(info.audioPath)))
++        if (!vitaNotesOnly_ && info.foreign() && enhancedOn("song_backgrounds") && (vitaVideo_ = vita::SongVideo::open(info.audioPath)))
+             for (unsigned t : vitaVideo_->glTextures()) vitaVideoTextures_.push_back(renderer_.vitaAdoptTexture(t));
+         if (vitaNotesOnly_ || vitaVideo_) venue_.reset();  // Notes Only: no venue (its memory freed)
+         if (opt_.venue && !vitaNotesOnly_ && !vitaVideo_ && !info.venue.empty()) {
+@@ -2204,6 +2213,10 @@ void App::uiButton(const InputEvent& e) {
+     // The yellow fret on the Quick Play song screen opens the "Custom songs"
+     // overlay (additive songs, §7).
+     if (e.action == Action::Fret2 && e.down && ui_->currentScreen() == "qp_selsong") return ui_->gotoScreen("custom_songs");
++#if defined(__vita__)
++    // In it, the same button (the help bar's yellow) opens and closes its search.
++    if (e.action == Action::Fret2 && e.down && ui_->currentScreen() == "custom_songs") return ui_->buttonDown(UiSystem::L1, guitar, e.player);
++#endif
+     if (e.player == 1) mode2_ = e.mode;
+     else uiMode_ = e.mode;
+     int b = -1;
+@@ -3155,6 +3168,9 @@ void App::frame() {
+             } else {
+                 highway_.draw(renderer_, *song_, *player_, t, trackSpeedNow(), title, flashes_);
+             }
++#if defined(__vita__)
++            if (ui_ && endMs_ < 0 && enhancedOn("lyrics")) vitaLyrics_.draw(*ui_, renderer_, drawT);
++#endif
+             if (t < 0 && !(ui_ && ui_->inGame()))
+                 renderer_.textCentered(kScreenW / 2, 330, 4, kAccent, std::to_string(int(-t / 1000) + 1));
+             if (ui_ && ui_->inGame()) {
+diff --git a/gd-game-01/engine/src/ui/select_panels.cpp b/gd-game-01/engine/src/ui/select_panels.cpp
+--- a/gd-game-01/engine/src/ui/select_panels.cpp
++++ b/gd-game-01/engine/src/ui/select_panels.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-11: PS Vita: a Clone Hero Songs section (Song Lyrics, Song Backgrounds) in Enhanced Settings.
+ // Modified by irxd on 2026-12-10: PS Vita: Enhanced Settings texts name the Vita; the port's credit.
+ // Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad), not frets.
+ // Modified by irxd on 2026-11-10: PS Vita: character preview cache of 2 models (schedule).
+@@ -1319,6 +1320,15 @@ private:
+              "The original game swings the camera and fades between menu screens (half a second each way). Turn this on "
+              "to change screens at once."},
+             {Kind::Separator, "", "", true, ""},
++#if defined(__vita__)
++            {Kind::Section, "clone_hero", "CLONE HERO SONGS", true, "What your Clone Hero songs show while they play."},
++            {Kind::Check, "lyrics", "Song Lyrics", true,
++             "Shows the words of a Clone Hero song at the top of the screen as they are sung, if the song has them."},
++            {Kind::Check, "song_backgrounds", "Song Backgrounds", true,
++             "Plays a Clone Hero song's video or picture behind the notes. Off shows the stage and the band instead. "
++             "A change takes effect the next time a song starts."},
++            {Kind::Separator, "", "", true, ""},
++#endif
+             {Kind::Section, "accessibility", "ACCESSIBILITY", true, "Ways to make the game easier to play on any controller."},
+             {Kind::Check, "easy_chords", "Easy Chords", true,
+              "A chord counts when you press any of its frets (one or more of them, none outside the chord). Off, "
+diff --git a/gd-game-01/engine/src/ui/ui_system.cpp b/gd-game-01/engine/src/ui/ui_system.cpp
+--- a/gd-game-01/engine/src/ui/ui_system.cpp
++++ b/gd-game-01/engine/src/ui/ui_system.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
+ // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
++// Modified by irxd on 2026-12-11: PS Vita: drawText's kept texts are limited (lyrics, searches), the longest unused let go.
+ // Modified by irxd on 2026-12-10: PS Vita: the menu screens' files are parsed ahead on a worker thread (no freeze when one first opens).
+ // Modified by irxd on 2026-12-10: PS Vita: the menus' prompts show the Vita's buttons (Cross, Circle, Triangle, D-pad); frets for a guitar.
+ // Modified by irxd on 2026-11-14: PS Vita: a screen entered again clears the highlight of its last focus (two items highlighted in the store).
+@@ -3236,6 +3237,19 @@ void UiSystem::drawText(const std::string& font, const std::string& text, float
+     const FontMetrics* fm = res_ ? res_->font(font) : nullptr;
+     if (!fm || text.empty() || height <= 0) return;
+     // Laid out once at size 1 (one cell wide) and scaled: the line height is cellH / cellW.
++#if defined(__vita__)
++    // PS Vita: lyrics and searches draw ever new texts: the 32 longest unused go at 400.
++    if (textCache_.size() >= 400 && !textCache_.contains(font + "|" + text)) {
++        std::vector<uint64_t> used;
++        for (const auto& [key, e] : textCache_) used.push_back(e.used);
++        std::nth_element(used.begin(), used.begin() + 32, used.end());
++        std::erase_if(textCache_, [&](const auto& e) {
++            if (e.second.used >= used[32]) return false;
++            if (e.second.mesh) renderer_.deleteMesh(e.second.mesh);
++            return true;
++        });
++    }
++#endif
+     TextCache& c = textCache_[font + "|" + text];
+     if (!c.mesh) {
+         TextStyle ts;

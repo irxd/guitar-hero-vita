@@ -25,6 +25,10 @@
 // scaled to at most 960 x 540, through the same calls (one texture, frame()
 // always 0). Songs in a .sng get their image; their video only once the
 // formatter has unpacked them into a folder.
+//
+// A song with neither shows one of the player's shared backgrounds, the .mp4
+// videos (as video_vita.mp4; they start over at their end) and .png / .jpg
+// images in ux0:data/ghvita/backgrounds/, if there are any.
 #pragma once
 
 #include <memory>
@@ -41,8 +45,8 @@ class SongVideo {
 public:
     // The video, else the background image, of the Clone Hero song at
     // `songPath` (a folder ending with '/', or a .sng; its song.ini gives
-    // video_start_time), or null when it has neither or they cannot be shown
-    // (logged).
+    // video_start_time), else a shared background; null when there is none
+    // that can be shown (logged).
     static std::unique_ptr<SongVideo> open(const std::string& songPath);
     ~SongVideo();
     SongVideo(const SongVideo&) = delete;
@@ -63,6 +67,9 @@ public:
 
 private:
     SongVideo() = default;
+    static std::unique_ptr<SongVideo> openOwn(const std::string& songPath);
+    static std::unique_ptr<SongVideo> openShared();
+    static std::unique_ptr<SongVideo> openMp4(const std::string& path, double startMs, bool loop);
     static std::unique_ptr<SongVideo> openImage(const ch::SongFiles& files, const std::string& name);
     std::unique_ptr<Impl> impl_;
     std::vector<unsigned> textures_;

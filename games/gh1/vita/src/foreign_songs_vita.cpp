@@ -66,6 +66,7 @@ std::vector<SongInfo> openForeignSongs(const std::vector<std::pair<std::string, 
     const std::string root = songsRoot();
 #if defined(__vita__)
     mkdir(root.c_str(), 0777);  // shows the player where songs go (no-op when it exists)
+    mkdir("ux0:data/ghvita/backgrounds", 0777);  // and the backgrounds they share (song_video.h)
     mkdir("ux0:data/ghvita/cache", 0777);
     ch::setCacheDir("ux0:data/ghvita/cache/");  // MP3 seek tables (a few KB a song)
     ch::setPeriodicLogs(vita::periodicReports());  // decode cost lines in measured runs only

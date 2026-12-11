@@ -183,11 +183,52 @@ void midiCheck() {
     check(near(s.endMs, 2000), ".mid: [end] at 2000 ms");
 }
 
+void lyricsCheck() {
+    std::string c = kChart;
+    c.replace(c.find("  1536 = E"), 0, R"(  0 = E "phrase_start"
+  0 = E "lyric Hel-"
+  96 = E "lyric lo"
+  192 = E "lyric +"
+  192 = E "lyric well="
+  288 = E "lyric known#"
+  384 = E "phrase_end"
+  768 = E "phrase_start"
+  768 = E "lyric The end"
+)");
+    ch::Lyrics l;
+    ch::songFromChart(c, {}, &l);
+    check(l.size() == 2, "lyrics: two lines");
+    if (l.size() != 2) return;
+    check(l[0].text == "Hello well-known" && l[1].text == "The end", "lyrics: syllables joined into words");
+    check(l[0].marks.size() == 4 && l[0].marks[0].second == 3 && near(l[0].marks[1].first, 250) && l[0].marks[1].second == 6,
+          "lyrics: how far each syllable gets, and when");
+    check(near(l[0].startMs, 0) && near(l[0].endMs, 1000) && near(l[1].startMs, 2000) && near(l[1].endMs, 3500), "lyrics: the lines' times");
+    ch::songFromChart(kChart, {}, &l);
+    check(l.empty(), "lyrics: a chart without any has none");
+
+    MidiFile m;
+    m.division = 480;
+    MidiTrack tempo, g, v;
+    g.name = "PART GUITAR", v.name = "PART VOCALS";
+    g.events = {note(0, 96, true), note(120, 96, false)};
+    auto lyric = [](uint32_t tick, const char* t) {
+        MidiEvent e;
+        e.tick = tick, e.status = 0xFF, e.data1 = 0x05, e.text = t;
+        return e;
+    };
+    v.events = {note(0, 105, true), lyric(0, "One"), lyric(0, "[idle]"), lyric(480, "two"), note(960, 105, false),
+                note(1920, 105, true), lyric(1920, "three"), note(2400, 105, false)};
+    m.tracks = {tempo, g, v};
+    ch::songFromMidi(m, {}, &l);
+    check(l.size() == 2 && l[0].text == "One two" && l[1].text == "three" && near(l[0].endMs, 1000), "lyrics: PART VOCALS, a line a phrase note");
+}
+
 void iniCheck() {
     const ch::IniInfo ini = ch::parseIni(
         "\xEF\xBB\xBF[Song]\r\nname = <color=red>Caf\xC3\xA9</color> Song\r\nartist = Band\r\npreview_start_time = 45000\r\n"
         "delay = 120\r\ndiff_guitar = 4\r\n[other]\r\nname = wrong\r\n");
-    check(ini.name == "Caf? Song", "song.ini: rich text dropped, non-ASCII as '?'");
+    check(ini.name == "Cafe Song", "song.ini: rich text dropped, accents dropped");
+    check(ch::parseIni("[song]\nname = \xE6\x97\xA5 \xC5\x81\xE2\x80\x99s\n").name == "? L's", "song.ini: other letters as '?'");
     check(ini.artist == "Band" && ini.previewStartMs == 45000 && ini.delayMs == 120 && ini.diffGuitar == 4, "song.ini: fields");
     ch::IniInfo late;
     late.delayMs = 100;
@@ -236,6 +277,8 @@ void scanCheck(const std::string& root) {
     check(packed->foreignLabel == "My Pack" && loose->foreignLabel == "Custom Songs", "scan: .sng labels as folders'");
     check(one->pans.size() == 2 && one->cores == std::vector<int>{0, 0}, "scan: song.ogg alone: 2 channels, none muted on a miss");
     check(two->pans.size() == 4 && two->cores == std::vector<int>{1, 1, 0, 0}, "scan: guitar.ogg first and muted on a miss, the other stems mixed");
+    const ch::SongMeta* meta = ch::songMeta(*one);
+    check(meta && meta->difficulty == -1 && meta->addedTime > 0, "scan: what the song list sorts by");
     check(one->foreign() && one->id == "ch_my_pack_song_one_", "scan: id and foreign");
     check(ch::loadSong(*two).charts[3].gems.size() == 6, "scan: loadSong reads the chart");
     check(ch::openAudio(*one) == nullptr, "scan: a stem that is not Ogg does not open");
@@ -340,6 +383,7 @@ int main(int argc, char** argv) {
     chartCheck();
     midiCheck();
     iniCheck();
+    lyricsCheck();
     const std::string root = argc > 1 ? argv[1] : "/tmp/ch_songs_check";
     scanCheck(root);
     mkdir((root + "/cache").c_str(), 0777);
