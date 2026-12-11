@@ -223,6 +223,43 @@ void lyricsCheck() {
     check(l.size() == 2 && l[0].text == "One two" && l[1].text == "three" && near(l[0].endMs, 1000), "lyrics: PART VOCALS, a line a phrase note");
 }
 
+// The cues the band plays by, as "name@tick".
+std::string cues(const Song& s, const char* part) {
+    std::string out;
+    for (const SongEvent& e : s.events)
+        if (e.text.rfind(part, 0) == 0) out += e.text + "@" + std::to_string(e.tick) + " ";
+    return out;
+}
+
+void bandCheck() {
+    const Song plain = ch::songFromChart(kChart, {});
+    check(cues(plain, "gtr") == "gtr_on@490 gtr_off@2400 ", "band: the guitarist plays from the first note to the last");
+    check(cues(plain, "bass") == "bass_on@490 bass_off@2400 " && cues(plain, "drum") == "drum_on@490 drum_off@2400 ",
+          "band: bass and drums play the whole song when it has no parts for them");
+    check(cues(plain, "sing").empty() && plain.singerEvents.empty(), "band: nobody sings a song without lyrics");
+    std::string c = kChart;
+    c += "[ExpertDrums]\n{\n  768 = N 0 0\n  960 = N 1 0\n  9600 = N 0 0\n}\n[ExpertDoubleBass]\n{\n  384 = N 0 0\n}\n";
+    c.replace(c.find("  1536 = E"), 0, "  768 = E \"lyric La\"\n  960 = E \"lyric la\"\n  3840 = E \"lyric oh\"\n");
+    ch::IniInfo late;
+    const Song s = ch::songFromChart(c, late);
+    check(cues(s, "drum") == "drum_on@1920 drum_off@2880 drum_on@24000 drum_off@24480 ", "band: the drummer follows the drum part, resting in its gaps");
+    check(cues(s, "bass") == "bass_on@960 bass_off@1440 ", "band: the bassist follows the bass part");
+    check(cues(s, "sing").rfind("sing_on@1920 sing_off@", 0) == 0 && cues(s, "sing").find("sing_on@9600") != std::string::npos,
+          "band: the singer follows the lyrics");
+    check(s.singerEvents.size() == 3 && near(s.singerEvents[0].first, 2000) && s.singerEvents[0].second < s.singerEvents[1].first,
+          "band: the mouth opens on each word");
+    check(std::is_sorted(s.events.begin(), s.events.end(), [](const SongEvent& a, const SongEvent& b) { return a.ms < b.ms; }), "band: cues in time order");
+    late.delayMs = 500;
+    check(cues(ch::songFromChart(c, late), "bass") == "bass_on@1440 bass_off@1920 ", "band: the song's delay moves the cues");
+}
+
+// A real song's cues, to read.
+void printCues(const Song& s) {
+    std::string line;
+    for (const SongEvent& e : s.events) line += " " + e.text + "@" + std::to_string(int(e.ms / 1000)) + "s";
+    std::printf("     cues:%s\n", line.c_str());
+}
+
 void iniCheck() {
     const ch::IniInfo ini = ch::parseIni(
         "\xEF\xBB\xBF[Song]\r\nname = <color=red>Caf\xC3\xA9</color> Song\r\nartist = Band\r\npreview_start_time = 45000\r\n"
@@ -324,6 +361,7 @@ void realSong(const std::string& root, const std::string& folder) {
     const SongInfo& s = songs[0];
     const Song song = ch::loadSong(s);
     check(!song.charts[3].gems.empty(), ("real: " + s.name + " has expert notes").c_str());
+    printCues(song);
     auto audio = ch::openAudio(s);
     check(audio != nullptr, ("real: " + s.name + " audio opens").c_str());
     if (!audio) return;
@@ -384,6 +422,7 @@ int main(int argc, char** argv) {
     midiCheck();
     iniCheck();
     lyricsCheck();
+    bandCheck();
     const std::string root = argc > 1 ? argv[1] : "/tmp/ch_songs_check";
     scanCheck(root);
     mkdir((root + "/cache").c_str(), 0777);

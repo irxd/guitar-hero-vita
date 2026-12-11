@@ -146,6 +146,7 @@ struct RawChart {
     double offsetMs = 0;        // .chart Offset
     std::vector<std::pair<int, std::string>> lyrics;  // tick, syllable (as stored)
     std::vector<std::pair<int, int>> lyricPhrases;    // tick range; end -1: not given
+    std::vector<int> bassNotes, drumNotes;            // the ticks of the band's own parts, where the song has them
 };
 
 bool inRange(const std::vector<std::pair<int, int>>& ranges, int tick) {
@@ -214,6 +215,61 @@ Lyrics buildLyrics(RawChart& rc, Ms ms) {
         line.endMs = std::max(end, last);
     }
     return out;
+}
+
+// The cues that set the band playing and resting. A disc song has them in its
+// EVENTS track ("bass_on" ... "bass_off"); without any, the guitarist and the
+// band stand idle for the whole song. `times`: when the part's notes (or sung
+// words) start and end, in ms. A rest longer than `restBeats` is stood out.
+void bandCues(Song& song, const char* part, std::vector<std::pair<double, double>> times, double restBeats) {
+    if (times.empty()) return;
+    std::sort(times.begin(), times.end());
+    auto cue = [&](double tick, const char* what) {
+        // The game acts on a cue a beat before it: one in the song's first
+        // beat would be over before the song starts.
+        const int t = std::max(490, int(std::llround(tick)));
+        song.events.push_back({float(song.tempo.tickToMs(t)), t, std::string(part) + what});
+    };
+    double on = song.tempo.msToTick(times[0].first), off = on;
+    for (const auto& [startMs, endMs] : times) {
+        const double start = song.tempo.msToTick(startMs), end = song.tempo.msToTick(endMs);
+        if (start - off > restBeats * 480) {
+            cue(on, "_on"), cue(off + 480, "_off");  // a beat to finish the last note
+            on = start;
+        }
+        off = std::max({off, start, end});
+    }
+    cue(on, "_on"), cue(off + 480, "_off");
+}
+
+void addBandCues(Song& song, const RawChart& rc, const Lyrics& lyrics, double shift) {
+    std::vector<std::pair<double, double>> guitar, bass, drums, words;
+    for (const Gem& g : song.charts[kDifficultyCount - 1].gems) guitar.push_back({g.ms, g.ms + (g.noSustain ? 0 : g.durationMs)});
+    if (guitar.empty()) return;
+    const double scale = 480.0 / std::max(1, rc.resolution);
+    auto part = [&](const std::vector<int>& ticks, std::vector<std::pair<double, double>>& out) {
+        for (int t : ticks) out.push_back({song.tempo.tickToMs(t * scale) + shift, song.tempo.tickToMs(t * scale) + shift});
+        if (out.empty()) out.push_back({guitar.front().first, guitar.back().second});  // no such part: the whole song
+    };
+    part(rc.bassNotes, bass);
+    part(rc.drumNotes, drums);
+    for (const LyricLine& line : lyrics)
+        for (size_t i = 0; i < line.marks.size(); ++i) {
+            const double at = line.marks[i].first;
+            const bool last = i + 1 == line.marks.size();
+            words.push_back({at, std::min(at + 400.0, last ? double(line.endMs) : double(line.marks[i + 1].first))});
+        }
+    bandCues(song, "gtr", guitar, 8);
+    bandCues(song, "bass", bass, 8);
+    bandCues(song, "drum", drums, 8);
+    bandCues(song, "sing", words, 4);
+    std::stable_sort(song.events.begin(), song.events.end(), [](const SongEvent& a, const SongEvent& b) { return a.ms < b.ms; });
+    // The singer's mouth: open on each word, shut a little before the next.
+    for (size_t i = 0; i < words.size(); ++i) {
+        double end = std::min(words[i].second, words[i].first + 250);
+        if (i + 1 < words.size()) end = std::min(end, words[i + 1].first - 60);
+        song.singerEvents.push_back({float(words[i].first), float(std::max(end, words[i].first + 30))});
+    }
 }
 
 Song finish(RawChart& rc, const IniInfo& ini, const char* what, Lyrics* lyrics) {
@@ -320,7 +376,9 @@ Song finish(RawChart& rc, const IniInfo& ini, const char* what, Lyrics* lyrics) 
         const double measure = song.tempo.tickToMeasure(tick * scale);
         song.beats.push_back({float(ms(tick)), std::abs(measure - std::round(measure)) < 1e-6});
     }
-    if (lyrics) *lyrics = buildLyrics(rc, ms);
+    Lyrics words = buildLyrics(rc, ms);
+    addBandCues(song, rc, words, shift);
+    if (lyrics) *lyrics = std::move(words);
     if (opens) SDL_Log("ch: %s: %d open notes dropped (GH1 has none)", what, opens);
     return song;
 }
@@ -390,6 +448,8 @@ RawChart parseChart(const std::string& text) {
                 if (ev == "end" || ev == "[end]") rc.endTick = tick;
                 else songEvent(rc, tick, ev);
             }
+        } else if (t == "N" && (section == "expertdrums" || section == "expertdoublebass")) {
+            (section == "expertdrums" ? rc.drumNotes : rc.bassNotes).push_back(tick);
         } else if (auto it = kDiffs.find(section); it != kDiffs.end()) {
             RawDiff& rd = rc.diffs[size_t(it->second)];
             if (t == "N" && n >= 2) {
@@ -478,6 +538,14 @@ RawChart parseMidiChart(const MidiFile& midi, const MidiTrack& guitar) {
     if (const MidiTrack* events = findTrack(midi, "EVENTS"))
         for (const MidiEvent& e : events->events)
             if (e.status == 0xFF && e.data1 == 0x01 && (e.text == "end" || e.text == "[end]")) rc.endTick = int(e.tick);
+    // The band's own parts: any note of the Expert chart (2x kick included).
+    auto partNotes = [&](const char* name, std::vector<int>& out) {
+        if (const MidiTrack* t = findTrack(midi, name))
+            for (const MidiEvent& e : t->events)
+                if (e.isNoteOn() && e.data1 >= 95 && e.data1 <= 100) out.push_back(int(e.tick));
+    };
+    partNotes("PART BASS", rc.bassNotes);
+    partNotes("PART DRUMS", rc.drumNotes);
     // Lyrics: the vocals' text events, a line per phrase note (105, or 106
     // for the second player's).
     if (const MidiTrack* vocals = findTrack(midi, "PART VOCALS")) {
