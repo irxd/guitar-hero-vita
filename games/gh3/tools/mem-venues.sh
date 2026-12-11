@@ -4,7 +4,7 @@
 # compiled shaders in process memory, so these numbers are an upper bound for the Vita, not its figure.
 # The wall time proves the song ran (a build without FFmpeg quits after ~1.5 s).
 #
-# Usage: wsl -d Ubuntu -u root -- bash /mnt/d/Personal/gh3-vita/tools/mem-venues.sh "<disc.iso>" [song] [seconds]
+# Usage: wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh3/tools/mem-venues.sh "<disc.iso>" [song] [seconds]
 set -uo pipefail
 
 ISO="${1:?disc image path}"

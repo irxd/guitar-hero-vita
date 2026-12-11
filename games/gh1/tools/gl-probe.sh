@@ -6,10 +6,11 @@
 # then prints the report written by tools/gl-probe/gl_probe.c.
 #
 # Usage (from PowerShell):
-#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/tools/gl-probe.sh [song-id]
+#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh1/tools/gl-probe.sh [song-id]
 set -uo pipefail
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
+GAME="$REPO/games/gh1"
 BIN="${BIN:-/root/build/gd01-linux/gd01}"
 SONG="${1:-iloverockandroll}"
 RUN_SECONDS="${SECONDS_TO_RUN:-90}"
@@ -17,7 +18,7 @@ WORK=/root/build/gl-probe
 ISO="$(ls "$REPO"/original_isos/*.iso | head -1)"
 
 mkdir -p "$WORK"
-gcc -shared -fPIC -O1 -Wall -o "$WORK/gl_probe.so" "$REPO/tools/gl-probe/gl_probe.c" -ldl || exit 1
+gcc -shared -fPIC -O1 -Wall -o "$WORK/gl_probe.so" "$GAME/tools/gl-probe/gl_probe.c" -ldl || exit 1
 
 # A separate settings folder with the Vita profile's values (patches/0001).
 export XDG_DATA_HOME="$WORK/xdg"

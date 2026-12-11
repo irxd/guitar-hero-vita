@@ -1,6 +1,6 @@
 """Reads files from the GH3 PS2 disc image (ISO9660) by path.
 
-The image is $GH3_PS2_ISO, else dump/Guitar Hero III - Legends of Rock (USA).iso in the repo.
+The image is $GH3_PS2_ISO, else original_isos/gh3/Guitar Hero III - Legends of Rock (USA).iso in the repo.
 Used by msv.py, pss.py, survey_hdr.py and hashtry.py.
 """
 import os
@@ -8,7 +8,7 @@ import struct
 import sys
 
 ISO = os.environ.get('GH3_PS2_ISO') or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), '..', '..', 'dump', 'Guitar Hero III - Legends of Rock (USA).iso')
+    os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'original_isos', 'gh3', 'Guitar Hero III - Legends of Rock (USA).iso')
 _f = open(ISO, 'rb')
 
 

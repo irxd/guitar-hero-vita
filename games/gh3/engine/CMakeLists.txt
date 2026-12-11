@@ -19,7 +19,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(UP "${CMAKE_CURRENT_SOURCE_DIR}/../upstream/gd-game-04/engine/src")
+set(UP "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/gd-game-04/engine/src")
 if(NOT EXISTS "${UP}/game/match.cpp")
   message(FATAL_ERROR "upstream not found at ${UP}: clone it (see docs/port-plan.md)")
 endif()

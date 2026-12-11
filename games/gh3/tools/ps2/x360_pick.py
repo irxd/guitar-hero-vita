@@ -1,6 +1,6 @@
 """Extract only 360 files whose path matches a regex. usage: x360_pick.py <iso> <out> <regex>"""
 import os, re, sys, struct
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'upstream', 'gd-game-04', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'upstream', 'gd-game-04', 'tools'))
 import xdvdfs
 iso, out, rx = sys.argv[1], sys.argv[2], re.compile(sys.argv[3], re.I)
 with open(iso, 'rb') as f:

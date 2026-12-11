@@ -6,10 +6,15 @@ Forked from: https://github.com/mbracali/prj-gd-engine at `929477cafaa3675a309ac
 This repository does not carry a copy of the upstream sources. It holds a
 PS Vita build of `gd-game-01` made of:
 
-- **patches** to upstream files (`patches/`), applied to the pinned commit by
+- **patches** to upstream files (`games/gh1/patches/`), applied to the pinned commit by
   `tools/apply-patches.sh`. Each changed file is marked at its top with
   `// Modified by <name> on <date>: <what was changed>`;
 - **new files** (the Vita layer, build scripts, tools, tests), listed below.
+
+(On 2026-12-11 GH1's files moved to `games/gh1/`: rows before that date say `vita/`,
+`patches/` and `sce_sys/` for `games/gh1/vita/` and so on. `games/gh3/` holds the PS Vita build of
+`gd-game-04`, Guitar Hero III, with no patches: its changed copies of upstream files are in
+`games/gh3/engine/shell/gd04/` and `games/gh3/vita/gd04/`.)
 
 All upstream changes are guarded by `#if defined(__vita__)`, so other
 platforms build exactly as upstream.

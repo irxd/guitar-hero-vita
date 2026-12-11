@@ -11,7 +11,7 @@
 # video_vita.mp4) are left out. Song files never go in git.
 #
 # Usage (from PowerShell):
-#   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/tools/push-songs.sh \
+#   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/games/gh1/tools/push-songs.sh \
 #       "/mnt/c/Users/me/Downloads/Some Song" "/mnt/c/Users/me/Downloads/ch packs"
 set -euo pipefail
 

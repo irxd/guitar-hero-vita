@@ -3,7 +3,7 @@
 # GL ("local") backend and every PC enhancement off, GH3's own bloom and particles kept.
 # The old file is kept as enhanced.json.bak.
 #
-# Usage: wsl -d Ubuntu -u root -- bash /mnt/d/Personal/gh3-vita/tools/desktop-vita-settings.sh
+# Usage: wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh3/tools/desktop-vita-settings.sh
 set -euo pipefail
 
 P="${HOME}/.local/share/gd-engine/gd04"

@@ -695,3 +695,4 @@ Each gate is a go / no-go. Measured numbers go in the log below.
     of the pictures late (z_hell 5 %, z_artdeco 3 %), no crash.
   - Left: a few seconds after a song is won at 50-55 fps (CPU), the autosave's 2 s freeze, some 20-60 ms frames at a song's
     start and end. GH Vita (gd01) probably has the same sound lock **[verify]**.
+- 2026-12-11: Moved into the guitar-hero-vita repository as `games/gh3/` (user), with its history. Built and run with that repository's `tools/build-vita.sh gh3` and `tools/vita-loop.sh --game gh3`; its copies of `glsl_es100` and `dlfcn.h` are now `shared/vita/`. Build folder: `/root/build/vita/gh3`.

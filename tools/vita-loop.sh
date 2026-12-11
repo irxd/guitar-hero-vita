@@ -7,7 +7,7 @@
 #   - vitacompanion 1.08: vitacompanion_kernel.skprx under *KERNEL and
 #     vitacompanion.suprx under *main in ur0:tai/config.txt, then reboot
 #     (do not load it together with vita-agent-use, which lists it as incompatible);
-#   - GH Vita installed once from build-out/ghvita.vpk, or with --install (the
+#   - the game installed once from build-out/<program>.vpk, or with --install (the
 #     default deploy only replaces eboot.bin; use --install when sce_sys/param.sfo
 #     or the LiveArea changes);
 #   - the Vita on the same network as this PC, not asleep.
@@ -16,13 +16,14 @@
 #   wsl -d Ubuntu -u root -- env VITA_IP=192.168.1.50 bash /mnt/d/Personal/guitar-hero-vita/tools/vita-loop.sh [options]
 #
 # Options:
+#   --game GAME      gh1 (default), gh3: a folder of games/
 #   --build          run tools/build-vita.sh first
 #   --no-deploy      keep the eboot.bin on the Vita
-#   --install        install the whole VPK (OUT/ghvita.vpk) instead of replacing
-#                    eboot.bin: unpacked, uploaded to ux0:data/ghvt_promote and
+#   --install        install the whole VPK (OUT/<program>.vpk) instead of replacing
+#                    eboot.bin: unpacked, uploaded to ux0:data/<title id>_promote and
 #                    installed by vitacompanion's promote (what VitaShell does
 #                    with a VPK). Needed for LiveArea / param.sfo changes; the
-#                    saves and settings in ux0:data/ghvita stay
+#                    saves and settings in ux0:data/<game> stay
 #   --no-launch      only collect logs (from a run you started by hand)
 #   --wait SECS      seconds to let the game run before collecting (default 60)
 #   --input CMDS     vitacompanion input commands sent after --input-delay, e.g.
@@ -30,25 +31,24 @@
 #   --input-delay S  seconds after launch before --input (default 15)
 #   --keep-running   leave the game running after collecting
 #   --cmd CMD        just send one command to port 1338 and exit (e.g. version)
-#   --args ARGS      one-shot gd01 command line for this launch, e.g.
+#   --args ARGS      one-shot game command line for this launch, e.g.
 #                    '--song smokeonthewater --autoplay' (written to
-#                    ux0:data/ghvita/args.txt; the game reads and deletes it)
+#                    ux0:data/<game>/args.txt; the game reads and deletes it)
 #
-# Output: agents/scratch/runs/<timestamp>/ with ghvita.log, memory.log (only
+# Output: agents/scratch/runs/<timestamp>/ with the game's logs (memory.log only
 # written on an allocation failure), new crash dumps (decoded with
 # tools/parse-core.sh) and summary.txt (perf and memory lines).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${OUT:-/root/build/gd01-vita}"
-TITLE_ID="GHVT00001"
 IP="${VITA_IP:-}"
 FTP_PORT="${VITA_FTP_PORT:-1337}"
 CMD_PORT="${VITA_CMD_PORT:-1338}"
 
-build=0 deploy=1 install=0 launch=1 wait_s=60 input="" input_delay=15 keep=0 one_cmd="" game_args=""
+game=gh1 build=0 deploy=1 install=0 launch=1 wait_s=60 input="" input_delay=15 keep=0 one_cmd="" game_args=""
 while [ $# -gt 0 ]; do
     case "$1" in
+        --game) game="$2"; shift ;;
         --build) build=1 ;;
         --no-deploy) deploy=0 ;;
         --install) install=1 ;;
@@ -59,11 +59,15 @@ while [ $# -gt 0 ]; do
         --keep-running) keep=1 ;;
         --cmd) one_cmd="$2"; shift ;;
         --args) game_args="$2"; shift ;;
-        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
+[ -f "$REPO/games/$game/game.conf" ] || { echo "no such game: $game" >&2; exit 2; }
+. "$REPO/games/$game/game.conf"   # TITLE_ID, PROGRAM, DATA, LOGS
+OUT="${OUT:-/root/build/vita/$game}"
+LOG="${LOGS%% *}"
 [ -n "$IP" ] || { echo "set VITA_IP to the Vita's address (Settings > Network > Wi-Fi)" >&2; exit 2; }
 
 FTP="ftp://$IP:$FTP_PORT"
@@ -82,13 +86,13 @@ vcmd() {
 # The whole VPK: unpacked, uploaded and promoted (installed in place). The
 # FTP server needs each folder made first (curl's --ftp-create-dirs does not
 # work with --ftp-method nocwd). promote answers "Promoted." when done.
-PROMOTE_DIR="ghvt_promote"
+PROMOTE_DIR="${TITLE_ID,,}_promote"
 install_vpk() {
-    local vpk="$OUT/ghvita.vpk" tmp n=0 reply
+    local vpk="$OUT/$PROGRAM.vpk" tmp n=0 reply
     [ -f "$vpk" ] || { echo "no $vpk: build first (--build)" >&2; return 1; }
     tmp="$(mktemp -d)"
     unzip -q "$vpk" -d "$tmp"
-    echo "== install ghvita.vpk ($(stat -c %s "$vpk") bytes)"
+    echo "== install $PROGRAM.vpk ($(stat -c %s "$vpk") bytes)"
     curl -s -Q "MKD ux0:/data/$PROMOTE_DIR" "$FTP/" -o /dev/null || true
     while IFS= read -r d; do
         curl -s -Q "MKD ux0:/data/$PROMOTE_DIR/${d#./}" "$FTP/" -o /dev/null || true
@@ -106,7 +110,7 @@ install_vpk() {
 
 if [ -n "$one_cmd" ]; then vcmd "$one_cmd"; exit 0; fi
 
-if [ "$build" = 1 ]; then bash "$REPO/tools/build-vita.sh"; fi
+if [ "$build" = 1 ]; then OUT="$OUT" bash "$REPO/tools/build-vita.sh" "$game"; fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 RUN="$REPO/agents/scratch/runs/$stamp"
@@ -125,19 +129,19 @@ fi
 if [ "$install" = 1 ]; then
     install_vpk || exit 1
     cp "$OUT/eboot.bin" "$RUN/eboot.bin" 2>/dev/null || true   # parse-core needs the matching build
-    [ -f "$OUT/ghvita" ] && cp "$OUT/ghvita" "$RUN/ghvita.elf" || true   # unstripped ELF
+    [ -f "$OUT/$PROGRAM" ] && cp "$OUT/$PROGRAM" "$RUN/$PROGRAM.elf" || true   # unstripped ELF
 elif [ "$deploy" = 1 ]; then
     [ -f "$OUT/eboot.bin" ] || { echo "no $OUT/eboot.bin: build first (--build)" >&2; exit 1; }
     echo "== upload eboot.bin ($(stat -c %s "$OUT/eboot.bin") bytes)"
     curl -sS --ftp-method nocwd -T "$OUT/eboot.bin" "$FTP/ux0:/app/$TITLE_ID/eboot.bin"
     cp "$OUT/eboot.bin" "$RUN/eboot.bin"   # parse-core needs the matching build
-    [ -f "$OUT/ghvita" ] && cp "$OUT/ghvita" "$RUN/ghvita.elf" || true   # unstripped ELF
+    [ -f "$OUT/$PROGRAM" ] && cp "$OUT/$PROGRAM" "$RUN/$PROGRAM.elf" || true   # unstripped ELF
 fi
 
 if [ "$launch" = 1 ] && [ -n "$game_args" ]; then
     echo "== arguments: $game_args"
     printf '%s\n' "$game_args" > "$RUN/args.txt"
-    curl -sS --ftp-method nocwd -T "$RUN/args.txt" "$FTP/ux0:/data/ghvita/args.txt"
+    curl -sS --ftp-method nocwd -T "$RUN/args.txt" "$FTP/ux0:/data/$DATA/args.txt"
 fi
 
 if [ "$launch" = 1 ]; then
@@ -156,8 +160,8 @@ if [ "$launch" = 1 ]; then
 fi
 
 echo "== collect logs into $RUN"
-for f in ghvita.log memory.log; do
-    curl -s --ftp-method nocwd -o "$RUN/$f" "$FTP/ux0:/data/ghvita/$f" || rm -f "$RUN/$f"
+for f in $LOGS; do
+    curl -s --ftp-method nocwd -o "$RUN/$f" "$FTP/ux0:/data/$DATA/$f" || rm -f "$RUN/$f"
     [ -s "$RUN/$f" ] || rm -f "$RUN/$f"
 done
 
@@ -166,8 +170,8 @@ new_dumps="$(comm -13 <(printf '%s\n' "$before" | sort) <(printf '%s\n' "$after"
 for d in $new_dumps; do
     echo "== new crash dump: $d"
     curl -s --ftp-method nocwd -o "$RUN/$d" "$FTP/ux0:/data/$d"
-    if [ -f "$RUN/ghvita.elf" ]; then
-        ELF="$RUN/ghvita.elf" bash "$REPO/tools/parse-core.sh" "$RUN/$d" >"$RUN/$d.txt" 2>&1 || true
+    if [ -f "$RUN/$PROGRAM.elf" ]; then
+        ELF="$RUN/$PROGRAM.elf" bash "$REPO/tools/parse-core.sh" "$RUN/$d" >"$RUN/$d.txt" 2>&1 || true
         echo "   decoded: $RUN/$d.txt"
     fi
 done
@@ -183,16 +187,17 @@ fi
 {
     echo "run $stamp, wait ${wait_s}s, input: ${input:-none}"
     [ -z "$new_dumps" ] || echo "CRASH DUMPS: $new_dumps"
-    if [ -f "$RUN/ghvita.log" ]; then
+    if [ -f "$RUN/$LOG" ]; then
         echo "-- perf"
-        grep -E 'vita: (perf|phases)' "$RUN/ghvita.log" || echo "(no perf lines)"
+        grep -E 'vita: (perf|phases)|fps' "$RUN/$LOG" || echo "(no perf lines)"
         echo "-- memory (last 3)"
-        grep 'vita: memory' "$RUN/ghvita.log" | tail -n 3 || true
+        grep 'vita: memory' "$RUN/$LOG" | tail -n 3 || true
         echo "-- errors / warnings"
-        grep -iE 'error|fail|assert|abort' "$RUN/ghvita.log" | tail -n 20 || true
+        grep -iE 'error|fail|assert|abort' "$RUN/$LOG" | tail -n 20 || true
         echo "-- last lines"
-        tail -n 5 "$RUN/ghvita.log"
+        tail -n 5 "$RUN/$LOG"
+        [ -s "$RUN/stderr.log" ] && { echo "-- stderr"; tail -n 10 "$RUN/stderr.log"; } || true
     else
-        echo "no ghvita.log on the Vita"
+        echo "no $LOG on the Vita"
     fi
 } | tee "$RUN/summary.txt"

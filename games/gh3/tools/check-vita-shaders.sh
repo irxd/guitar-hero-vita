@@ -3,19 +3,19 @@
 # (raw strings in its render sources) converted to GLSL ES 1.00, then validated with glslangValidator.
 #
 # Usage (from Windows):
-#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/gh3-vita/tools/check-vita-shaders.sh [gd04 source files...]
+#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh3/tools/check-vita-shaders.sh [gd04 source files...]
 # Default files: the shaders the PS2 menus and highway use, and the others gd04 makes at start-up.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-UP="$REPO/upstream/gd-game-04/engine/src"
+UP="$REPO/../../upstream/gd-game-04/engine/src"
 OUT="${OUT:-/root/build/vita-shader-check}"
 BIN="$OUT/shader_convert_check"
 
 command -v glslangValidator >/dev/null || { echo "glslangValidator missing (apt-get install glslang-tools)" >&2; exit 2; }
 rm -rf "$OUT/stages"; mkdir -p "$OUT/stages"
-g++ -std=c++20 -O1 -Wall -Wextra -I"$REPO/vita/src" "$REPO/vita/tests/shader_convert_check.cpp" \
-    "$REPO/vita/src/shader_convert.cpp" "$REPO/vita/src/glsl_es100.cpp" -o "$BIN" || exit 1
+g++ -std=c++20 -O1 -Wall -Wextra -I"$REPO/vita/src" -I"$REPO/../../shared/vita" "$REPO/vita/tests/shader_convert_check.cpp" \
+    "$REPO/vita/src/shader_convert.cpp" "$REPO/../../shared/vita/glsl_es100.cpp" -o "$BIN" || exit 1
 
 if [ $# -eq 0 ]; then
     set -- "$UP/render/renderer.cpp" "$UP/render/screen_fx.cpp" "$UP/render/particles.cpp" "$UP/render/band_view.cpp" \

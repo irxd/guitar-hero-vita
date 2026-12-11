@@ -5,18 +5,19 @@
 # build's shader tracing in ux0:data/ghvita/shaders/.
 #
 # Usage (from PowerShell):
-#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/tools/check-shaders.sh /mnt/d/.../shaders
+#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh1/tools/check-shaders.sh /mnt/d/.../shaders
 set -uo pipefail
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
+GAME="$REPO/games/gh1"
 IN="${1:?usage: check-shaders.sh <shader folder>}"
 OUT="${OUT:-/root/build/shader-check}"
 BIN="$OUT/glsl_es100_check"
 
 command -v glslangValidator >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq glslang-tools >/dev/null
 mkdir -p "$OUT"
-g++ -std=c++20 -O1 -Wall -Wextra -I"$REPO/vita/src" \
-    "$REPO/vita/tests/glsl_es100_check.cpp" "$REPO/vita/src/glsl_es100.cpp" -o "$BIN" || exit 1
+g++ -std=c++20 -O1 -Wall -Wextra -I"$GAME/vita/src" -I"$REPO/shared/vita" \
+    "$GAME/vita/tests/glsl_es100_check.cpp" "$REPO/shared/vita/glsl_es100.cpp" -o "$BIN" || exit 1
 
 pass=0 fail=0
 for f in "$IN"/*.glsl; do

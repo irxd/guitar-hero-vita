@@ -1,7 +1,7 @@
 """PS2 helpers: little-endian .pak.ps2 reader and an LE build of upstream qb.py (source patched in memory)."""
 import os, sys, struct, types, zlib
 
-UP = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'upstream', 'gd-game-04', 'tools')
+UP = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'upstream', 'gd-game-04', 'tools')
 sys.path.insert(0, UP)
 import qbkey as _qbkey  # noqa
 qbkey = _qbkey.qbkey

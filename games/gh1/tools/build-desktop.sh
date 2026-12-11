@@ -4,10 +4,11 @@
 # Build output stays in the Linux home (fast); sources are read from /mnt/d.
 #
 # Usage (from PowerShell):
-#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/tools/build-desktop.sh
+#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh1/tools/build-desktop.sh
 set -euo pipefail
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
+GAME="$REPO/games/gh1"
 SRC="$REPO/upstream/gd-game-01/engine"
 OUT="${OUT:-/root/build/gd01-linux}"
 

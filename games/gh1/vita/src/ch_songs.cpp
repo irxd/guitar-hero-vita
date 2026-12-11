@@ -800,12 +800,14 @@ public:
         SDL_BroadcastCondition(cond_);
         SDL_UnlockMutex(lock_);
     }
+#if defined(__vita__)  // upstream patch 0081; tools/ch-songs-check.sh builds this file for the PC
     bool ready(uint64_t frames) override {
         SDL_LockMutex(lock_);
         const bool yes = count_ >= std::min<uint64_t>(frames, kFrames - kChunk);
         SDL_UnlockMutex(lock_);
         return yes;
     }
+#endif
     // At once; ready() tells when the sound from there is decoded (decode() waits for it).
     void seek(uint64_t frame) override {
         SDL_LockMutex(lock_);

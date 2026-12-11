@@ -39,3 +39,26 @@ param.sfo
 
 # Release builds (tools/release-vita.sh)
 /dist/
+
+# GH3 (Xbox 360 and PS2) game data, emulator states and captures
+/dump/
+*.chd
+*.xex
+*.xen
+*.ps2
+*.vag
+*.imf
+*.isf
+SLUS_*
+SLES_*
+SYSTEM.CNF
+*.p2s
+*.dump
+*.mem
+*.bmp
+*.rgba
+/shots/
+
+# Python caches
+__pycache__/
+*.pyc

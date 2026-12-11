@@ -31,10 +31,12 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/..")         # games/gh3
+set(ROOT "${REPO}/../..")                       # the repository
+set(SHARED "${ROOT}/shared/vita")               # code the games share
 set(ENGINE "${REPO}/engine")
-set(UP "${REPO}/upstream/gd-game-04/engine/src")
-set(GDCORE "${REPO}/upstream/gd-engine-core")
+set(UP "${ROOT}/upstream/gd-game-04/engine/src")
+set(GDCORE "${ROOT}/upstream/gd-engine-core")
 if(NOT EXISTS "${UP}/game/match.cpp")
   message(FATAL_ERROR "upstream not found at ${UP}: clone it (see docs/port-plan.md)")
 endif()
@@ -63,7 +65,7 @@ message(STATUS "gh3vita: compiled from a copy: ${SHELL_SOURCES_COPIED}")
 add_executable(gh3vita
   ${CORE_SOURCES} ${UPSTREAM_SOURCES} ${SHELL_SOURCES}
   ${ENGINE}/shell/shell_stubs.cpp ${ENGINE}/shell/ps2_natives.cpp ${ENGINE}/shell/ps2_sound.cpp
-  src/vita_platform.cpp src/glsl_es100.cpp src/shader_convert.cpp src/threaded_device.cpp
+  src/vita_platform.cpp ${SHARED}/glsl_es100.cpp src/shader_convert.cpp src/threaded_device.cpp
   # gd-engine-core's audio output (gd04's audio device opens it), SDL backend only.
   ${GDCORE}/audio/src/output.cpp)
 set_source_files_properties("${UP}/ui/natives_flow.cpp" PROPERTIES COMPILE_DEFINITIONS "addFlowNatives=gd04_addFlowNatives")
@@ -73,16 +75,16 @@ set_source_files_properties("${UP}/ui/song_preview.cpp" PROPERTIES COMPILE_DEFIN
 # gd04 includes (audio output, platform file for data/random_file.h); dlfcn.h for output.cpp.
 target_include_directories(gh3vita PRIVATE
   ${ENGINE}/src ${UP} ${CMAKE_CURRENT_SOURCE_DIR}/src
-  ${GDCORE}/audio/include ${GDCORE}/platform/include ${CMAKE_CURRENT_SOURCE_DIR}/compat)
+  ${GDCORE}/audio/include ${GDCORE}/platform/include ${SHARED} ${SHARED}/compat)
 target_compile_definitions(gh3vita PRIVATE
   GD04_VERSION="gh3vita-${PROJECT_VERSION}" GD04_RUNTIME_SPIRV=0 GD04_VIDEO=0 GDCORE_HAS_AUDIO=1
   GH3VITA_VERSION="${PROJECT_VERSION}")
 
-# vitaGL: our build (tools/build-vitagl.sh in the sister repo) when given, else the SDK's.
-set(GH3_VITAGL_DIR "" CACHE PATH "Folder with a libvitaGL.a + vitaGL.h")
-if(GH3_VITAGL_DIR)
-  set(GH3_VITAGL "${GH3_VITAGL_DIR}/libvitaGL.a")
-  target_include_directories(gh3vita BEFORE PRIVATE ${GH3_VITAGL_DIR})
+# vitaGL: our build (tools/build-vitagl.sh) when given, else the SDK's.
+set(VITAGL_DIR "" CACHE PATH "Folder with a libvitaGL.a + vitaGL.h")
+if(VITAGL_DIR)
+  set(GH3_VITAGL "${VITAGL_DIR}/libvitaGL.a")
+  target_include_directories(gh3vita BEFORE PRIVATE ${VITAGL_DIR})
   message(STATUS "vitaGL: ${GH3_VITAGL}")
 else()
   set(GH3_VITAGL vitaGL)

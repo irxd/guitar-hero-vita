@@ -3,10 +3,11 @@
 # user's own disc image. The window opens on Windows through WSLg.
 #
 # Usage (from PowerShell):
-#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/tools/run-desktop.sh [path-to-iso]
+#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh1/tools/run-desktop.sh [path-to-iso]
 set -euo pipefail
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
+GAME="$REPO/games/gh1"
 BIN="${BIN:-/root/build/gd01-linux/gd01}"
 ISO="${1:-$(ls "$REPO"/original_isos/*.iso 2>/dev/null | head -1)}"
 

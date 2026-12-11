@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="sce_sys/livearea/contents/startup.png" alt="GH Vita logo" width="280">
+  <img src="games/gh1/sce_sys/livearea/contents/startup.png" alt="GH Vita logo" width="280">
 </p>
 
 # Guitar Hero (PS2) for PS Vita: a Guitar Dream Engine port
@@ -84,7 +84,7 @@ Known limitations:
   MIDI guitars
 
 Release builds come from `tools/release-vita.sh` (VPK, full source, notes, checksums).
-Full record of every hardware run: [docs/port-plan.md](docs/port-plan.md).
+Full record of every hardware run: [games/gh1/docs/port-plan.md](games/gh1/docs/port-plan.md).
 
 ## Clone Hero songs
 
@@ -184,7 +184,7 @@ Loading and memory:
 | Memory in the menus | Stays at ~40 MB of the 256 MB available, however many songs you play (tested six in a row) |
 | Memory during a song | ~80–110 MB |
 
-Details of every hardware run: [docs/port-plan.md](docs/port-plan.md).
+Details of every hardware run: [games/gh1/docs/port-plan.md](games/gh1/docs/port-plan.md).
 
 ## More
 

@@ -3,10 +3,10 @@
 # GH3's audio is XMA), as the behaviour / memory reference for the Vita port.
 #
 # Usage (from Windows):
-#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/gh3-vita/tools/build-desktop.sh
+#   wsl -d Ubuntu -u root -- bash /mnt/d/Personal/guitar-hero-vita/games/gh3/tools/build-desktop.sh
 set -euo pipefail
 
-SRC="${SRC:-/mnt/d/Personal/gh3-vita/upstream/gd-game-04/engine}"
+SRC="${SRC:-/mnt/d/Personal/guitar-hero-vita/upstream/gd-game-04/engine}"
 OUT="${OUT:-/root/build/gd04-linux}"
 
 need=()
